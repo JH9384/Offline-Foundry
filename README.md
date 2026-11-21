@@ -1,7 +1,7 @@
 <a id="top"></a>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/UOR-Foundation/.github/main/profile/readme-banner-PLACEHOLDER.png" alt="Shared UOR Foundation illustrative placeholder banner; not approved Prism Foundry artwork" width="100%">
+  <img src="assets/readme-banner-PLACEHOLDER.png" alt="Shared UOR Foundation illustrative placeholder banner; not approved Prism Foundry artwork" width="100%">
 </p>
 
 <p align="center"><em>Shared UOR Foundation placeholder artwork. Project branding remains provisional.</em></p>
