@@ -1,13 +1,15 @@
 <a id="top"></a>
 
 <p align="center">
-  <img src=".github/banner.png" alt="Prism Foundry" width="100%">
+  <img src="https://raw.githubusercontent.com/UOR-Foundation/.github/main/profile/readme-banner-PLACEHOLDER.png" alt="Shared UOR Foundation illustrative placeholder banner; not approved Prism Foundry artwork" width="100%">
 </p>
+
+<p align="center"><em>Shared UOR Foundation placeholder artwork. Project branding remains provisional.</em></p>
 
 # Prism Foundry
 
 <p align="center">
-  <a href="https://uor-foundation.github.io/foundry/"><b>Start building</b></a> &nbsp;|&nbsp; <a href="openspec/specs/forge-kernel/spec.md">Spec</a> &nbsp;|&nbsp; <a href="CONFORMANCE.md">Conformance</a> &nbsp;|&nbsp; <a href="AGENTS.md">For AI agents</a> &nbsp;|&nbsp; <a href="https://discord.gg/ZwuZaNyuve">Community</a>
+  <a href="https://uor-foundation.github.io/foundry/"><b>Start building</b></a> &nbsp;|&nbsp; <a href="openspec/specs/forge-kernel/spec.md">Spec</a> &nbsp;|&nbsp; <a href="CONFORMANCE.md">Conformance</a> &nbsp;|&nbsp; <a href="VERIFICATION.md">Verification evidence</a> &nbsp;|&nbsp; <a href="AGENTS.md">For AI agents</a> &nbsp;|&nbsp; <a href="https://discord.gg/ZwuZaNyuve">Community</a>
 </p>
 
 <p align="center">
@@ -27,6 +29,8 @@ AI can take you from prompt to production in minutes. What it can't tell you is 
 Prism Foundry adds the step that settles it: **formal verification**. Every rule your app promises is proved mathematically, for every possible input, before it can go live. Not tested. Proved.
 
 Building and previewing run in your browser, with no install and no sign-in. Publishing happens on your device too: the app becomes a holo, named by its contents, that you share as a file or a link. Proving does too: Lean's kernel, compiled to WebAssembly, proves an app's rules in your tab, and no server takes part. An app that keeps state between requests is still proved on a hosted verifier.
+
+**Scope of the claim:** The proof checker evaluates the explicitly modeled rules and their assumptions. That does not, on its own, prove that a prompt was interpreted correctly, every host integration is secure, or a deployment works for every user. Review [conformance](CONFORMANCE.md) and the [verification evidence](VERIFICATION.md) before relying on a specific guarantee.
 
 <p align="right">(<a href="#top">back to top</a>)</p>
 
