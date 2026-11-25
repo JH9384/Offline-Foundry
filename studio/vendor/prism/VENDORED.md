@@ -10,6 +10,8 @@ LICENSE.
 Removed: `src/__tests__/` and `src/ipc/handlers/__tests__/` (upstream's own unit tests and eval fixtures) and `src/window_infrastructure/chat_tab_session_storage.test.ts`, which read its fixtures. Foundry never runs them, and its
 typecheck (`tsconfig.hologram.json`, `tsconfig.hologram.prism.json`) already excluded them.
 
+Removed: upstream's 33 Coolify unit tests (`*.test.ts` and `*.test.tsx` under `src/coolify_deploy/`, `src/coolify_setup/`, and the Coolify files in `src/components/`, `src/hooks/`, `src/ipc/` and `src/shared/`). Coolify is one of the integrations Foundry does not offer (`hologram.removed-integrations.tsx`), Foundry never runs upstream's tests, and the typecheck excludes them.
+
 Changes to reused files are listed here, one line each, so upstream can be tracked:
 
 - `hologram.contracts.ts` (ours) also publishes imported input schemas as `window.__inputContracts`; the browser host validates and copies command inputs before effects, and returns typed refusals rather than synthesizing successful output.

@@ -157,9 +157,12 @@ const SCREEN_PATCHES = [
 import { Route } from "@tanstack/react-router";
 import { TheaterPage } from "./components/FeaturedAppShowcase";
 const theaterRoute = new Route({ getParentRoute: () => rootRoute, path: "/theater", component: TheaterPage,
-  validateSearch: (search: Record<string, unknown>): { play?: string } => (typeof search.play === "string" ? { play: search.play } : {}) });`,
+  validateSearch: (search: Record<string, unknown>): { play?: string } => (typeof search.play === "string" ? { play: search.play } : {}) });
+import { StorePage } from "./components/app-sidebar";
+const storeRoute = new Route({ getParentRoute: () => rootRoute, path: "/store", component: StorePage,
+  validateSearch: (search: Record<string, unknown>): { app?: string } => (typeof search.app === "string" && /^[0-9a-f]{64}$/.test(search.app) ? { app: search.app } : {}) });`,
   },
-  { file: "src/router.ts", from: `  mediaRoute,\n  chatRoute,`, to: `  mediaRoute,\n  theaterRoute,\n  chatRoute,` },
+  { file: "src/router.ts", from: `  mediaRoute,\n  chatRoute,`, to: `  mediaRoute,\n  theaterRoute,\n  storeRoute,\n  chatRoute,` },
   {
     // The page sits in the sidebar's inset, under a site header, as in dashboard-01.
     file: "src/app/layout.tsx",

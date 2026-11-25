@@ -3,11 +3,14 @@
 // resolve as upstream's did). The structure is shadcn's dashboard-01 block: an
 // inset sidebar that collapses to icons, a primary action, the main navigation, the user's apps, and
 // one account row at the foot (Prism ID and its menu at the left, the gear that opens Settings over the page at
-// the right), Search (Ctrl or Cmd K) under
-// Home, and More, which holds the items the visitor tucks away (Edit sidebar). Every part is the kit's shadcn/ui component; upstream's hooks and atoms
-// supply the data and the navigation, so the screens behind it are unchanged.
+// the right), and More, which holds the items the visitor tucks away (Edit sidebar). The visitor arranges the
+// items: drag one to move it, or Alt with an arrow key. Every part is the kit's shadcn/ui component; upstream's
+// hooks and atoms supply the data and the navigation, so the screens behind it are unchanged. The site header is
+// a browser's toolbar: back, reload, and an address bar that finds any Prism app and opens it in the App Store's
+// window, an isolated holospace (StorePage).
 import {
   Activity,
+  ArrowLeft,
   BookOpen,
   Blocks,
   ChevronDown,
@@ -22,9 +25,12 @@ import {
   MessageSquare,
   MonitorPlay,
   Plug,
+  RotateCw,
   Search,
   Settings,
+  Share2,
   ShieldCheck,
+  ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -36,9 +42,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { useAtomValue, useSetAtom } from "jotai";
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { selectedAppIdAtom } from "@/atoms/appAtoms";
@@ -51,14 +57,6 @@ import type { AppSearchResult } from "@/lib/schemas";
 import { useLoadApps } from "@/hooks/useLoadApps";
 import { useOpenApp } from "@/hooks/useOpenApp";
 import { useSelectChat } from "@/hooks/useSelectChat";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -140,23 +138,96 @@ function sayWorkspace(answer: string) {
 }
 
 type Nav = { title: string; to: string; icon: LucideIcon; exact?: boolean };
+// Search opens the palette rather than a page, so its "to" is a name no route has.
+const SEARCH = "#search";
 const NAV: Nav[] = [
   { title: "Home", to: "/", icon: House, exact: true },
+  { title: "App Store", to: "/store", icon: ShoppingBag },
+  { title: "Search", to: SEARCH, icon: Search },
   { title: "Apps", to: "/apps", icon: LayoutGrid },
-  { title: "Templates", to: "/templates", icon: Store },
   { title: "Library", to: "/library", icon: BookOpen },
   { title: "Theater", to: "/theater", icon: MonitorPlay },
+  { title: "Templates", to: "/templates", icon: Store },
   { title: "Plugins", to: "/plugins", icon: Blocks },
 ];
-// What the visitor keeps in the sidebar; the rest waits under More. Home, Search and Apps always stay. The choice is a
-// convenience of this browser, so it lives in localStorage and a page without it shows the defaults.
-const SIDEBAR_KEY = "holo.sidebar.v1";
-const OPTIONAL = ["/templates", "/library", "/plugins"];
-function readShown(): string[] {
+const byTo = (to: string) => NAV.find((n) => n.to === to)!;
+// The visitor's sidebar: its order, and what waits under More. Home, Library and Theater always stay; they can
+// move, never hide. Theater sits right after Library (FoundryExperience theaterInSidebar), so it is not moved on
+// its own: it goes where Library goes. The choice is a convenience of this browser, so it lives in localStorage
+// and a page without it shows the defaults.
+const SIDEBAR_KEY = "holo.sidebar.v2";
+const THEATER = "/theater";
+const STAYS = ["/", "/library", THEATER];
+const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/store" && !STAYS.includes(to)) };
+type Layout = typeof DEFAULT_LAYOUT;
+function readLayout(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "null");
-    return Array.isArray(saved) ? saved.filter((to) => OPTIONAL.includes(to)) : ["/library"];
-  } catch { return ["/library"]; }
+    const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter((to) => NAV.some((n) => n.to === to)) : []);
+    return saved ? { order: [...new Set([...known(saved.order), ...DEFAULT_LAYOUT.order])], hidden: known(saved.hidden).filter((to) => !STAYS.includes(to)) } : DEFAULT_LAYOUT;
+  } catch { return DEFAULT_LAYOUT; }
+}
+// Drag: a press becomes a drag after 4 px, so a click is still a click. As the item passes another's middle the
+// list reorders under it, and every item slides from where it was (FLIP), so the list always shows where it lands.
+// Letting go keeps the order; Escape puts it back.
+function useReorder(ids: string[], commit: (ids: string[]) => void) {
+  const [live, setLive] = useState<string[] | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const tops = useRef(new Map<string, number>());
+  const drag = useRef<{ id: string; y0: number; started: boolean } | null>(null);
+  const order = live ?? ids;
+  useLayoutEffect(() => {
+    for (const el of list.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? []) {
+      const was = tops.current.get(el.dataset.nav!), now = el.getBoundingClientRect().top;
+      if (was !== undefined && was !== now) el.animate([{ transform: `translateY(${was - now}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+      tops.current.set(el.dataset.nav!, now);
+    }
+  });
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d || (!d.started && Math.abs(e.clientY - d.y0) < 4)) return;
+      d.started = true;
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? [])].filter((el) => el.dataset.nav !== d.id);
+      const at = rows.findIndex((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+      const rest = rows.map((el) => el.dataset.nav!);
+      rest.splice(at < 0 ? rest.length : at, 0, d.id);
+      setLive((was) => (was?.join() === rest.join() ? was : rest));
+    };
+    const end = (keep: boolean) => {
+      const d = drag.current;
+      drag.current = null;
+      if (!d?.started) return;
+      // The release is not a click on the item it ends on.
+      const swallow = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
+      addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", swallow, true), 0);
+      setLive((was) => { if (keep && was) commit(was); return null; });
+    };
+    const up = () => end(true);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && drag.current?.started) end(false); };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("keydown", key);
+    return () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("keydown", key); };
+  }, [commit]);
+  const handle = (id: string) => ({
+    "data-nav": id,
+    "data-lifted": live && drag.current?.id === id ? "" : undefined,
+    onPointerDown: (e: React.PointerEvent) => { if (e.button === 0 && e.pointerType !== "touch") drag.current = { id, y0: e.clientY, started: false }; },
+    // An item is a link, and a link the browser drags itself would take the pointer from this one.
+    onDragStart: (e: React.DragEvent) => e.preventDefault(),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      const i = ids.indexOf(id), j = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (j < 0 || j >= ids.length) return;
+      const next = [...ids];
+      [next[i], next[j]] = [next[j], next[i]];
+      commit(next);
+    },
+  });
+  return { order, list, handle, dragging: live !== null };
 }
 const RECENT_APPS = 8;
 const RECENT_CHATS = 6;
@@ -217,14 +288,15 @@ export function AppSidebar() {
   }, []);
   const { state } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
-  const [shown, setShown] = useState(readShown);
+  const [layout, setLayout] = useState(readLayout);
   const [editing, setEditing] = useState(false);
-  const toggle = (to: string) => setShown((was) => {
-    const next = was.includes(to) ? was.filter((t) => t !== to) : [...was, to];
-    try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next)); } catch {}
-    return next;
-  });
-  const tucked = NAV.filter((n) => OPTIONAL.includes(n.to) && !shown.includes(n.to));
+  const keep = (next: Layout) => { setLayout(next); try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next)); } catch {} };
+  const toggle = (to: string) => keep({ ...layout, hidden: layout.hidden.includes(to) ? layout.hidden.filter((t) => t !== to) : [...layout.hidden, to] });
+  const shown = layout.order.filter((to) => !layout.hidden.includes(to) && to !== THEATER);
+  const tucked = layout.order.filter((to) => layout.hidden.includes(to)).map(byTo);
+  // What the list now shows is the order kept; items tucked under More, and Theater, keep their places.
+  const reorder = useReorder(shown, (now) => { let i = 0; keep({ ...layout, order: layout.order.map((to) => (layout.hidden.includes(to) || to === THEATER ? to : now[i++])) }); });
+  const open = (item: Nav) => (item.to === SEARCH ? { onClick: () => setSearching(true) } : {});
   const { apps } = useLoadApps();
   const openApp = useOpenApp();
   const { selectChat } = useSelectChat();
@@ -270,26 +342,15 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
-            <SidebarMenu>
-              {NAV.filter((n) => !tucked.includes(n)).map((item) => (
-                <Fragment key={item.to}>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild tooltip={tip(item.title)} isActive={isActive(item.to, item.exact)}>
-                      <Link to={item.to}>
-                        <item.icon />
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {item.to === "/" && (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton tooltip={tip("Search")} onClick={() => setSearching(true)}>
-                        <Search />
-                        <span>Search</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  )}
-                </Fragment>
+            <SidebarMenu ref={reorder.list} data-dragging={reorder.dragging ? "" : undefined} aria-describedby="reorder-help"
+              className="data-[dragging]:cursor-grabbing data-[dragging]:select-none [&_[data-lifted]>*]:scale-[1.03] [&_[data-lifted]>*]:bg-popover [&_[data-lifted]>*]:shadow-lg [&_[data-lifted]]:z-10">
+              {reorder.order.flatMap((to) => (to === "/library" ? [to, THEATER] : [to])).map(byTo).map((item) => (
+                <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : reorder.handle(item.to))}>
+                  <SidebarMenuButton asChild={item.to !== SEARCH} tooltip={tip(item.title)} isActive={item.to !== SEARCH && isActive(item.to, item.exact)} {...open(item)}
+                    className="transition-[transform,box-shadow,background-color] duration-150">
+                    {item.to === SEARCH ? <><item.icon /><span>{item.title}</span></> : <Link to={item.to}><item.icon /><span>{item.title}</span></Link>}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               ))}
               <SidebarMenuItem>
                 <DropdownMenu modal={false}>
@@ -301,8 +362,8 @@ export function AppSidebar() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent side={isMobile ? "bottom" : "right"} align="start" className="min-w-48">
                     {tucked.map((item) => (
-                      <DropdownMenuItem key={item.to} asChild>
-                        <Link to={item.to}><item.icon />{item.title}</Link>
+                      <DropdownMenuItem key={item.to} asChild={item.to !== SEARCH} onSelect={item.to === SEARCH ? () => setSearching(true) : undefined}>
+                        {item.to === SEARCH ? <><item.icon />{item.title}</> : <Link to={item.to}><item.icon />{item.title}</Link>}
                       </DropdownMenuItem>
                     ))}
                     {tucked.length > 0 && <DropdownMenuSeparator />}
@@ -311,6 +372,7 @@ export function AppSidebar() {
                 </DropdownMenu>
               </SidebarMenuItem>
             </SidebarMenu>
+            <p id="reorder-help" className="sr-only">Drag an item to move it, or press Alt with the up or down arrow.</p>
           </SidebarGroupContent>
         </SidebarGroup>
         <RecentApps />
@@ -376,18 +438,19 @@ export function AppSidebar() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Edit sidebar</DialogTitle>
-            <DialogDescription>Choose which items appear in your sidebar. The rest stay under More.</DialogDescription>
+            <DialogDescription>Choose which items appear in your sidebar, and drag them there to reorder. The rest stay under More.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col">
-            {NAV.filter((n) => OPTIONAL.includes(n.to)).map((item) => (
-              <label key={item.to} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">
-                <Checkbox checked={shown.includes(item.to)} onCheckedChange={() => toggle(item.to)} />
+            {layout.order.map(byTo).map((item) => (
+              <label key={item.to} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-60">
+                <Checkbox checked={!layout.hidden.includes(item.to)} disabled={STAYS.includes(item.to)} onCheckedChange={() => toggle(item.to)} />
                 <item.icon className="size-4 text-muted-foreground" />
                 {item.title}
               </label>
             ))}
           </div>
           <DialogFooter>
+            <Button variant="ghost" onClick={() => keep(DEFAULT_LAYOUT)}>Reset to default</Button>
             <Button onClick={() => setEditing(false)}>Done</Button>
           </DialogFooter>
         </DialogContent>
@@ -594,7 +657,79 @@ function RecentApps() {
   );
 }
 
+// The App Store's window is an isolated holospace: the Prism shell's page, on its own origin, in embed mode (no
+// bar of its own). It fetches the app, checks its bytes against the address it was asked for and runs it; this
+// page reads nothing of it and hears only its { holospace } reports and its theme request, from that frame alone.
+const SHELL = new URL("https://hologram-technologies.github.io/holospace-shell/space.html");
+const STORE = "https://uor-foundation.github.io/prism-app-store/";
+const INDEX = "https://registry.uor.foundation/index/";
+type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; holo: { sha256: string; url: string }; examples: { passed: number; total: number } };
+type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string };
+const spaceAtom = atom<Space>({});
+const reloadAtom = atom(0);
+// Every app the Prism index lists whose examples all pass and whose holo is named, read once per page.
+let listing: Promise<Listed[]> | null = null;
+function listed(): Promise<Listed[]> {
+  listing ??= fetch(`${INDEX}current.json`).then((r) => r.json()).then((p) => fetch(INDEX + p.path)).then((r) => r.json())
+    .then((index) => (index.apps as Listed[]).filter((a) => a.examples?.total > 0 && a.examples.passed === a.examples.total && /^[0-9a-f]{64}$/.test(a.holo?.sha256 ?? "") && a.holo.url?.startsWith("https://")))
+    .catch((error) => { listing = null; throw error; });
+  return listing;
+}
+const lookOf = () => (document.documentElement.dataset.holoImmersive === "on" ? "immersive" : document.documentElement.dataset.holoPalette === "light" ? "light" : "dark");
+
+// /store opens the App Store itself, at the address its published page names (it is rebuilt hourly, so never a
+// kept one); /store?app=<sha256> opens that listed app instead. Reload opens the same address in a fresh document.
+export function StorePage() {
+  const app = useLocation({ select: (l) => (l.search as { app?: string }).app });
+  const reloads = useAtomValue(reloadAtom);
+  const setSpace = useSetAtom(spaceAtom);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setSrc(null); setFailed(false); setSpace({ verdict: "wait" });
+    const where = app
+      ? listed().then((all) => {
+        const a = all.find((x) => x.holo.sha256 === app);
+        if (!a) throw new Error(`no listed app ${app}`);
+        if (live) setSpace({ name: a.name, address: a.address, link: a.live, verdict: "wait" });
+        return new URLSearchParams({ app: `sha256:${a.holo.sha256}`, holo: a.holo.url });
+      })
+      : fetch(STORE).then((r) => r.text()).then((page) => new URLSearchParams(new URL(/url=([^"]+)"/.exec(page)![1].replaceAll("&amp;", "&")).hash.slice(1)));
+    where.then((hash) => { hash.set("embed", "1"); if (live) setSrc(`${SHELL.href}#${hash}`); }, () => live && setFailed(true));
+    return () => { live = false; };
+  }, [app, setSpace]);
+  useEffect(() => {
+    const tell = () => frame.current?.contentWindow?.postMessage({ holospaceHostTheme: lookOf() }, SHELL.origin);
+    const hear = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
+      if (e.data?.holospaceAsks === "theme") tell();
+      const r = e.data?.holospace;
+      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, name: app ? r.name ?? s.name : undefined }));
+    };
+    const watch = new MutationObserver(tell);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-holo-palette", "data-holo-immersive"] });
+    addEventListener("message", hear);
+    return () => { watch.disconnect(); removeEventListener("message", hear); };
+  }, [app, setSpace]);
+  return (
+    <div className="relative min-h-0 flex-1">
+      {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
+      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
+        className="absolute inset-0 size-full border-0 bg-transparent [color-scheme:normal]" />}
+    </div>
+  );
+}
+
+const hueOf = (fp: string) => parseInt(fp.slice(0, 4), 16) % 360;
+const initials = (name: string) => { const w = name.match(/\p{L}+/gu) ?? ["?"]; return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
+const toolButton = "inline-flex size-[34px] shrink-0 items-center justify-center rounded-full text-foreground/80 outline-hidden transition-[background-color,color,transform] hover:bg-foreground/10 hover:text-foreground active:scale-[.92] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-[18px]";
+
+// The page each section is, named in the address bar while it shows no app (FoundryExperience theaterInSidebar:
+// the header names the page).
 const TITLES: [string, string][] = [
+  ["/store", "App Store"],
   ["/apps", "Apps"],
   ["/templates", "Templates"],
   ["/library", "Library"],
@@ -602,59 +737,113 @@ const TITLES: [string, string][] = [
   ["/plugins", "Plugins"],
   ["/settings", "Settings"],
 ];
-const LIBRARY: Record<string, string> = { themes: "Themes", prompts: "Prompts", media: "Media" };
 
-// Where you are, as a trail: the section, then the page inside it (an app, a plugin, a provider, a part of
-// the library). The section links back, so no page needs a back link of its own.
-function useTrail(): { title: string; to?: string }[] {
+// The address bar. At rest it shows holo:// and the open app's address with the verdict's shield, as the frame
+// does; elsewhere it names the page, and on Home it is the search. On focus it finds apps by name, maker, address
+// or purpose; arrow keys choose, Enter opens in the App Store's window, Escape puts it back. Ctrl or Cmd L focuses
+// it. The Prism index is read only once the visitor asks for it here, never when a page merely loads.
+function AddressBar() {
+  const navigate = useNavigate();
   const isActive = useIsActive();
-  const selectedAppId = useAtomValue(selectedAppIdAtom);
-  const { apps } = useLoadApps();
-  const app = apps.find((a) => a.id === selectedAppId);
-  const rest = usePath().split("/").filter(Boolean);
-  if (isActive("/chat", true) || isActive("/app-details", true)) return app ? [{ title: "Apps", to: "/apps" }, { title: app.name }] : [{ title: "Apps", to: "/apps" }];
-  if (isActive("/providers/$provider", true)) return [{ title: "Settings", to: "/settings" }, { title: decodeURIComponent(rest[1] ?? "") }];
-  const section = TITLES.find(([p]) => isActive(p));
-  if (!section) return [{ title: "Home" }];
-  const sub = rest[1] ? (section[0] === "/library" ? LIBRARY[rest[1]] : decodeURIComponent(rest[1])) : null;
-  return sub ? [{ title: section[1], to: section[0] }, { title: sub }] : [{ title: section[1] }];
+  const space = useAtomValue(spaceAtom);
+  const at = isActive("/store") && space.address ? space.address : null;
+  const page = at ? undefined : TITLES.find(([p]) => isActive(p))?.[1];
+  const [editing, setEditing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [all, setAll] = useState<Listed[]>([]);
+  const [pick, setPick] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); field.current?.focus(); } };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+  const q = query.trim().replace(/^holo:\/\//i, "").toLowerCase();
+  const picks = (q ? all.filter((a) => [a.name, a.owner, a.address, a.purpose].some((f) => String(f).toLowerCase().includes(q))) : all).slice(0, 7);
+  const go = (a: Listed) => { field.current?.blur(); navigate({ to: "/store", search: { app: a.holo.sha256 } as never }); };
+  const shield = space.verdict === "good" ? "text-[var(--success)]" : space.verdict === "bad" ? "text-[var(--destructive)]" : "text-muted-foreground";
+  return (
+    <form role="search" autoComplete="off" className="relative mx-2 min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); if (picks[pick]) go(picks[pick]); }}>
+      <div className="flex h-9 items-center gap-2.5 rounded-full border border-transparent bg-foreground/[.07] pr-1.5 pl-3.5 transition-[background-color,border-color,box-shadow] hover:bg-foreground/10 focus-within:border-foreground/25 focus-within:bg-popover focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--foreground)_7%,transparent),0_8px_24px_rgb(0_0_0/.25)]">
+        {at && !editing
+          ? <ShieldCheck aria-label={space.label} className={`size-4 shrink-0 ${shield}`} strokeWidth={2} />
+          : <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} />}
+        <div className="relative h-full min-w-0 flex-1">
+          <input ref={field} type="text" role="combobox" aria-label="Search Prism apps, or paste a holo address" aria-autocomplete="list" aria-expanded={editing}
+            aria-controls="address-picks" aria-activedescendant={editing && picks.length ? `address-pick-${pick}` : undefined}
+            placeholder={page && !editing ? "" : "Search Prism apps"} spellCheck={false} autoCapitalize="none" enterKeyHint="go"
+            value={editing ? query : at ? `holo://${at}` : ""}
+            onFocus={(e) => { listed().then(setAll, () => {}); setEditing(true); setQuery(at ? `holo://${at}` : ""); setPick(0); requestAnimationFrame(() => e.target.select()); }}
+            onBlur={() => setTimeout(() => setEditing(false), 120)}
+            onChange={(e) => { setQuery(e.target.value); setPick(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && picks.length) { e.preventDefault(); setPick((pick + 1) % picks.length); }
+              else if (e.key === "ArrowUp" && picks.length) { e.preventDefault(); setPick((pick - 1 + picks.length) % picks.length); }
+              else if (e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); }
+            }}
+            className={`absolute inset-0 w-full bg-transparent p-0 text-sm font-medium outline-none placeholder:text-muted-foreground ${at && !editing ? "text-transparent" : ""}`} />
+          {at && !editing && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center truncate text-sm">
+              <span className="text-muted-foreground">holo://</span><span className="font-semibold">{at}</span>
+            </span>
+          )}
+          {page && !editing && <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center truncate text-sm font-medium">{page}</span>}
+        </div>
+        {at && space.link && (
+          <button type="button" aria-label="Copy link" title="Copy link" className={`${toolButton} size-7 [&_svg]:size-[15px]`}
+            onClick={() => navigator.clipboard.writeText(space.link!).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }, () => {})}>
+            <Share2 aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {copied && <span role="status" className="absolute top-[calc(100%+6px)] right-0 rounded-full border bg-popover px-2.5 py-1 text-sm">Link copied</span>}
+      {editing && (
+        <ul id="address-picks" role="listbox" className="absolute inset-x-0 top-[calc(100%+6px)] z-50 grid max-h-[60vh] gap-0.5 overflow-auto rounded-xl border bg-popover p-1.5 shadow-xl backdrop-blur-xl">
+          {picks.length ? picks.map((a, i) => (
+            <li key={a.holo.sha256} id={`address-pick-${i}`} role="option" aria-selected={i === pick} onPointerEnter={() => setPick(i)}
+              onPointerDown={(e) => { e.preventDefault(); go(a); }}
+              className="grid cursor-pointer grid-cols-[28px_1fr_auto] items-center gap-2.5 rounded-lg px-2 py-1.5 aria-selected:bg-accent">
+              <span aria-hidden="true" className="grid size-7 place-items-center rounded-lg text-xs font-semibold text-white"
+                style={{ background: `linear-gradient(145deg,hsl(${hueOf(a.fingerprint)} 50% 55%),hsl(${(hueOf(a.fingerprint) + 22) % 360} 55% 38%))` }}>{initials(a.name)}</span>
+              <span className="grid min-w-0">
+                <span className="truncate text-sm font-semibold">{a.name}</span>
+                <span className="truncate text-sm text-muted-foreground">{a.purpose.split(/(?<=\.)\s/)[0]}</span>
+              </span>
+              <span className="text-sm text-muted-foreground max-md:hidden">holo://{a.address}</span>
+            </li>
+          )) : <li className="p-2.5 text-sm text-muted-foreground">{all.length ? `No Prism app matches "${q}"` : "Reading the Prism index…"}</li>}
+        </ul>
+      )}
+    </form>
+  );
 }
 
-// The site header: the sidebar's trigger and the trail, as in dashboard-01. Its right end is left clear for
-// the appearance switch the page shell keeps at the top right.
+// The site header, as a browser draws its toolbar: the sidebar, back, reload, then the address bar across the rest.
+// Its right end is left clear for the appearance switch the page shell keeps at the top right.
 export function SiteHeader() {
-  const trail = useTrail();
   const { toggleSidebar } = useSidebar();
-  // On a phone the menu is the familiar three lines at the top left, and home shows no title: the page's own
-  // headline says where you are. From the tablet up, the kit's panel trigger and the trail.
-  const home = usePath() === "/";
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const inStore = useIsActive()("/store");
+  const [reloads, setReloads] = useAtom(reloadAtom);
+  // Reload opens the App Store's window again in a fresh holospace; anywhere else it reloads the page.
+  const reload = () => (inStore ? setReloads((n) => n + 1) : location.reload());
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b pr-14 transition-[width,height] ease-linear">
-      <div className="flex w-full min-w-0 items-center gap-1 px-4 lg:gap-2 lg:px-6">
-        <button type="button" data-slot="sidebar-trigger" data-mobile-menu="" aria-label="Menu" onClick={toggleSidebar}
-          className="-ml-1 inline-flex size-[34px] items-center justify-center rounded-full md:hidden">
-          <Menu className="size-[21px]" aria-hidden="true" />
+    <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-14 backdrop-blur-xl backdrop-saturate-150">
+      <div className="flex w-full min-w-0 items-center gap-1 px-2.5 lg:px-3">
+        <button type="button" data-slot="sidebar-trigger" data-mobile-menu="" aria-label="Menu" onClick={toggleSidebar} className={`${toolButton} md:hidden`}>
+          <Menu aria-hidden="true" />
         </button>
-        <SidebarTrigger className="-ml-1 hidden md:flex" />
-        <Separator orientation="vertical" className={`mx-2 data-[orientation=vertical]:h-4 ${home ? "max-md:hidden" : ""}`} />
-        <Breadcrumb className={`min-w-0 ${home ? "max-md:hidden" : ""}`}>
-          <BreadcrumbList className="flex-nowrap">
-            {trail.map((step, i) => (
-              <Fragment key={i}>
-                {i > 0 && <BreadcrumbSeparator />}
-                <BreadcrumbItem className="min-w-0">
-                  {step.to ? (
-                    <BreadcrumbLink asChild>
-                      <Link to={step.to}>{step.title}</Link>
-                    </BreadcrumbLink>
-                  ) : (
-                    <BreadcrumbPage className="truncate text-base font-medium">{step.title}</BreadcrumbPage>
-                  )}
-                </BreadcrumbItem>
-              </Fragment>
-            ))}
-          </BreadcrumbList>
-        </Breadcrumb>
+        <SidebarTrigger className={`${toolButton} hidden md:inline-flex`} />
+        <Separator orientation="vertical" className="mx-1.5 data-[orientation=vertical]:h-5 max-md:hidden" />
+        <button type="button" aria-label="Back" title="Back" disabled={!canGoBack} onClick={() => router.history.back()} className={toolButton}>
+          <ArrowLeft aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Reload" title="Reload" onClick={reload} className={toolButton}>
+          <RotateCw key={reloads} aria-hidden="true" className={reloads ? "animate-[spin_.5s_cubic-bezier(.3,.7,.3,1)_1]" : undefined} />
+        </button>
+        <AddressBar />
       </div>
     </header>
   );
