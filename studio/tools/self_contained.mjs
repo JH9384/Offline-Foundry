@@ -1,6 +1,8 @@
 // The self-contained gate: Foundry lives in UOR-Foundation/foundry, whole. No file in this repository, and no
 // file the Pages build serves, names the account Forge moved from or the path it was served under there.
-// Git history keeps its authors; the files and the site do not point back.
+// Git history keeps its authors; the files and the site do not point back. One file may name the account:
+// MAINTAINERS.md, the maintainer directory, which names each maintainer by their GitHub account as the
+// governance record of who did what. It is not served, and it names a maintainer, not where Forge came from.
 //
 //   node studio/tools/self_contained.mjs [served-dir...]    every tracked file, then every file under each dir
 import { execFileSync } from "node:child_process";
@@ -23,7 +25,7 @@ const scan = (label, text) => {
 const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
 for (const file of tracked) {
   const full = path.join(root, file);
-  if (!fs.existsSync(full) || fs.statSync(full).size > 64 << 20) continue;
+  if (file === "MAINTAINERS.md" || !fs.existsSync(full) || fs.statSync(full).size > 64 << 20) continue;
   scan(file, fs.readFileSync(full, "latin1"));
 }
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
