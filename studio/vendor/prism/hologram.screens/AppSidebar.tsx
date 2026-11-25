@@ -668,11 +668,11 @@ type Listed = { name: string; address: string; owner: string; purpose: string; f
 type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string };
 const spaceAtom = atom<Space>({});
 const reloadAtom = atom(0);
-// Every app the Prism index lists whose examples all pass and whose holo is named, read once per page.
+// Every app the Prism index lists with its holo named, read once per page. The holospace judges each as it opens it.
 let listing: Promise<Listed[]> | null = null;
 function listed(): Promise<Listed[]> {
   listing ??= fetch(`${INDEX}current.json`).then((r) => r.json()).then((p) => fetch(INDEX + p.path)).then((r) => r.json())
-    .then((index) => (index.apps as Listed[]).filter((a) => a.examples?.total > 0 && a.examples.passed === a.examples.total && /^[0-9a-f]{64}$/.test(a.holo?.sha256 ?? "") && a.holo.url?.startsWith("https://")))
+    .then((index) => (index.apps as Listed[]).filter((a) => /^[0-9a-f]{64}$/.test(a.holo?.sha256 ?? "") && a.holo.url?.startsWith("https://")))
     .catch((error) => { listing = null; throw error; });
   return listing;
 }
@@ -685,6 +685,7 @@ const lookOf = () => (document.documentElement.dataset.holoImmersive === "on" ? 
 // kept one); /store?app=<sha256> opens that listed app instead. Reload opens the same address in a fresh document.
 export function StorePage() {
   const app = useLocation({ select: (l) => (l.search as { app?: string }).app });
+  const navigate = useNavigate();
   const reloads = useAtomValue(reloadAtom);
   const setSpace = useSetAtom(spaceAtom);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -713,6 +714,10 @@ export function StorePage() {
       if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
       setReady(true);
       if (e.data?.holospaceAsks === "theme") tell();
+      // An app the running one opens (the App Store's Open): a listed app, by its holo's SHA-256, opens in this window,
+      // so the toolbar's back returns to where it was opened from.
+      const opens = /^sha256:([0-9a-f]{64})$/.exec(e.data?.holospaceOpens?.app ?? "")?.[1];
+      if (opens) navigate({ to: "/store", search: { app: opens } as never });
       const r = e.data?.holospace;
       if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, name: r.name ?? s.name, address: s.address ?? slugOf(r.name), link: s.link ?? (app ? undefined : STORE) }));
     };
@@ -720,7 +725,7 @@ export function StorePage() {
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-holo-palette", "data-holo-immersive"] });
     addEventListener("message", hear);
     return () => { watch.disconnect(); removeEventListener("message", hear); };
-  }, [app, setSpace]);
+  }, [app, setSpace, navigate]);
   return (
     <div className="relative min-h-0 flex-1">
       {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
