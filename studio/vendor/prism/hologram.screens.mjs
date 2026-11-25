@@ -172,7 +172,7 @@ const storeRoute = new Route({ getParentRoute: () => rootRoute, path: "/store", 
   {
     file: "src/app/layout.tsx",
     from: `<SidebarProvider defaultOpen={false}>`,
-    to: `<SidebarProvider style={{ "--sidebar-width": "calc(var(--spacing) * 64)", "--header-height": "calc(var(--spacing) * 12)" } as React.CSSProperties}>`,
+    to: `<SidebarProvider style={{ "--sidebar-width": "calc(var(--spacing) * 64)", "--sidebar-width-icon": "calc(var(--spacing) * 10)", "--header-height": "calc(var(--spacing) * 12)" } as React.CSSProperties}>`,
   },
   {
     file: "src/app/layout.tsx",

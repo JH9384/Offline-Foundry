@@ -316,7 +316,7 @@ export function AppSidebar() {
   return (
     <>
     <Sidebar collapsible="icon" variant="inset">
-      <SidebarHeader>
+      <SidebarHeader className="group-data-[collapsible=icon]:px-1">
         <SidebarMenu>
           <SidebarMenuItem>
             {/* Collapsed to icons, the header is the mark alone, centred over the icons below it. */}
@@ -330,7 +330,7 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
+        <SidebarGroup className="group-data-[collapsible=icon]:px-1">
           <SidebarGroupContent className="flex flex-col gap-2">
             <SidebarMenu>
               <SidebarMenuItem>
@@ -381,7 +381,7 @@ export function AppSidebar() {
       </SidebarContent>
       {/* One row under a hairline: who you are at the left, the gear at the right. Collapsed, the two marks
           stack and no word is shown. */}
-      <SidebarFooter data-slot="account-bar" className="border-t border-sidebar-border p-2">
+      <SidebarFooter data-slot="account-bar" className="border-t border-sidebar-border p-2 group-data-[collapsible=icon]:px-1">
         <div className="flex items-center gap-[5px] group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-[8px]">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
