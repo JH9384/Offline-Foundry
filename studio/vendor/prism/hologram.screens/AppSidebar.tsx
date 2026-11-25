@@ -151,20 +151,21 @@ const NAV: Nav[] = [
   { title: "Plugins", to: "/plugins", icon: Blocks },
 ];
 const byTo = (to: string) => NAV.find((n) => n.to === to)!;
-// The visitor's sidebar: its order, and what waits under More. Home, Library and Theater always stay; they can
-// move, never hide. Theater sits right after Library (FoundryExperience theaterInSidebar), so it is not moved on
-// its own: it goes where Library goes. The choice is a convenience of this browser, so it lives in localStorage
-// and a page without it shows the defaults.
-const SIDEBAR_KEY = "holo.sidebar.v2";
+// The visitor's sidebar: its order, and what waits under More. Home always stays; it can move, never hide. Home
+// and the App Store are shown at first, the rest wait under More. Theater sits right after Library and goes where
+// Library goes (FoundryExperience theaterInSidebar): it is not moved, shown or hidden on its own. The choice is a
+// convenience of this browser, so it lives in localStorage and a page without it shows the defaults.
+const SIDEBAR_KEY = "holo.sidebar.v3";
 const THEATER = "/theater";
-const STAYS = ["/", "/library", THEATER];
-const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/store" && !STAYS.includes(to)) };
+const afterLibrary = (to: string) => (to === "/library" ? [to, THEATER] : [to]);
+const withTheater = (hidden: string[]) => [...hidden.filter((to) => to !== "/" && to !== THEATER), ...(hidden.includes("/library") ? [THEATER] : [])];
+const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store") };
 type Layout = typeof DEFAULT_LAYOUT;
 function readLayout(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "null");
     const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter((to) => NAV.some((n) => n.to === to)) : []);
-    return saved ? { order: [...new Set([...known(saved.order), ...DEFAULT_LAYOUT.order])], hidden: known(saved.hidden).filter((to) => !STAYS.includes(to)) } : DEFAULT_LAYOUT;
+    return saved ? { order: [...new Set([...known(saved.order), ...DEFAULT_LAYOUT.order])], hidden: withTheater(known(saved.hidden)) } : DEFAULT_LAYOUT;
   } catch { return DEFAULT_LAYOUT; }
 }
 // Drag: a press becomes a drag after 4 px, so a click is still a click. As the item passes another's middle the
@@ -291,9 +292,9 @@ export function AppSidebar() {
   const [layout, setLayout] = useState(readLayout);
   const [editing, setEditing] = useState(false);
   const keep = (next: Layout) => { setLayout(next); try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next)); } catch {} };
-  const toggle = (to: string) => keep({ ...layout, hidden: layout.hidden.includes(to) ? layout.hidden.filter((t) => t !== to) : [...layout.hidden, to] });
+  const toggle = (to: string) => keep({ ...layout, hidden: withTheater(layout.hidden.includes(to) ? layout.hidden.filter((t) => t !== to) : [...layout.hidden, to]) });
   const shown = layout.order.filter((to) => !layout.hidden.includes(to) && to !== THEATER);
-  const tucked = layout.order.filter((to) => layout.hidden.includes(to)).map(byTo);
+  const tucked = layout.order.filter((to) => layout.hidden.includes(to) && to !== THEATER).flatMap(afterLibrary).map(byTo);
   // What the list now shows is the order kept; items tucked under More, and Theater, keep their places.
   const reorder = useReorder(shown, (now) => { let i = 0; keep({ ...layout, order: layout.order.map((to) => (layout.hidden.includes(to) || to === THEATER ? to : now[i++])) }); });
   const open = (item: Nav) => (item.to === SEARCH ? { onClick: () => setSearching(true) } : {});
@@ -344,7 +345,7 @@ export function AppSidebar() {
             </SidebarMenu>
             <SidebarMenu ref={reorder.list} data-dragging={reorder.dragging ? "" : undefined} aria-describedby="reorder-help"
               className="data-[dragging]:cursor-grabbing data-[dragging]:select-none [&_[data-lifted]>*]:scale-[1.03] [&_[data-lifted]>*]:bg-popover [&_[data-lifted]>*]:shadow-lg [&_[data-lifted]]:z-10">
-              {reorder.order.flatMap((to) => (to === "/library" ? [to, THEATER] : [to])).map(byTo).map((item) => (
+              {reorder.order.flatMap(afterLibrary).map(byTo).map((item) => (
                 <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : reorder.handle(item.to))}>
                   <SidebarMenuButton asChild={item.to !== SEARCH} tooltip={tip(item.title)} isActive={item.to !== SEARCH && isActive(item.to, item.exact)} {...open(item)}
                     className="transition-[transform,box-shadow,background-color] duration-150">
@@ -443,7 +444,7 @@ export function AppSidebar() {
           <div className="flex flex-col">
             {layout.order.map(byTo).map((item) => (
               <label key={item.to} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-60">
-                <Checkbox checked={!layout.hidden.includes(item.to)} disabled={STAYS.includes(item.to)} onCheckedChange={() => toggle(item.to)} />
+                <Checkbox checked={!layout.hidden.includes(item.to)} disabled={item.to === "/" || item.to === THEATER} onCheckedChange={() => toggle(item.to)} />
                 <item.icon className="size-4 text-muted-foreground" />
                 {item.title}
               </label>
@@ -675,6 +676,9 @@ function listed(): Promise<Listed[]> {
     .catch((error) => { listing = null; throw error; });
   return listing;
 }
+// The holospace reports its content address; the bar names an app by its readable slug, as the frame does
+// ("Prism App Store" is holo://prism-app-store). A listed app's slug comes from the index instead.
+const slugOf = (name?: string) => name?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || undefined;
 const lookOf = () => (document.documentElement.dataset.holoImmersive === "on" ? "immersive" : document.documentElement.dataset.holoPalette === "light" ? "light" : "dark");
 
 // /store opens the App Store itself, at the address its published page names (it is rebuilt hourly, so never a
@@ -686,9 +690,12 @@ export function StorePage() {
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // The window shows the holospace once it first speaks (it asks for the theme at once), so its first frame is
+  // already in the host's look; until then a quiet ring, never a white flash.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
-    setSrc(null); setFailed(false); setSpace({ verdict: "wait" });
+    setSrc(null); setFailed(false); setReady(false); setSpace({ verdict: "wait" });
     const where = app
       ? listed().then((all) => {
         const a = all.find((x) => x.holo.sha256 === app);
@@ -704,9 +711,10 @@ export function StorePage() {
     const tell = () => frame.current?.contentWindow?.postMessage({ holospaceHostTheme: lookOf() }, SHELL.origin);
     const hear = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
+      setReady(true);
       if (e.data?.holospaceAsks === "theme") tell();
       const r = e.data?.holospace;
-      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, name: app ? r.name ?? s.name : undefined }));
+      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, name: r.name ?? s.name, address: s.address ?? slugOf(r.name), link: s.link ?? (app ? undefined : STORE) }));
     };
     const watch = new MutationObserver(tell);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-holo-palette", "data-holo-immersive"] });
@@ -716,8 +724,9 @@ export function StorePage() {
   return (
     <div className="relative min-h-0 flex-1">
       {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
-      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
-        className="absolute inset-0 size-full border-0 bg-transparent [color-scheme:normal]" />}
+      {!ready && !failed && <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-5 -translate-1/2 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />}
+      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} onLoad={() => setTimeout(() => setReady(true), 400)} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
+        className={`absolute inset-0 size-full border-0 bg-transparent transition-opacity duration-300 [color-scheme:normal] ${ready ? "opacity-100" : "opacity-0"}`} />}
     </div>
   );
 }
@@ -765,7 +774,7 @@ function AddressBar() {
   const shield = space.verdict === "good" ? "text-[var(--success)]" : space.verdict === "bad" ? "text-[var(--destructive)]" : "text-muted-foreground";
   return (
     <form role="search" autoComplete="off" className="relative mx-2 min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); if (picks[pick]) go(picks[pick]); }}>
-      <div className="flex h-9 items-center gap-2.5 rounded-full border border-transparent bg-foreground/[.07] pr-1.5 pl-3.5 transition-[background-color,border-color,box-shadow] hover:bg-foreground/10 focus-within:border-foreground/25 focus-within:bg-popover focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--foreground)_7%,transparent),0_8px_24px_rgb(0_0_0/.25)]">
+      <div className="flex h-9 items-center gap-2.5 rounded-full border border-foreground/15 bg-foreground/[.04] pr-1 pl-3 transition-[background-color,border-color,box-shadow] duration-150 hover:border-foreground/25 focus-within:border-foreground/35 focus-within:bg-popover focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--foreground)_8%,transparent),0_8px_24px_rgb(0_0_0/.25)]">
         {at && !editing
           ? <ShieldCheck aria-label={space.label} className={`size-4 shrink-0 ${shield}`} strokeWidth={2} />
           : <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} />}
@@ -830,7 +839,7 @@ export function SiteHeader() {
   // Reload opens the App Store's window again in a fresh holospace; anywhere else it reloads the page.
   const reload = () => (inStore ? setReloads((n) => n + 1) : location.reload());
   return (
-    <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-14 backdrop-blur-xl backdrop-saturate-150">
+    <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-[80px] backdrop-blur-xl backdrop-saturate-150 md:pr-[74px]">
       <div className="flex w-full min-w-0 items-center gap-1 px-2.5 lg:px-3">
         <button type="button" data-slot="sidebar-trigger" data-mobile-menu="" aria-label="Menu" onClick={toggleSidebar} className={`${toolButton} md:hidden`}>
           <Menu aria-hidden="true" />
