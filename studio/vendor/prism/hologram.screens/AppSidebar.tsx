@@ -691,8 +691,8 @@ export function StorePage() {
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  // The window shows the holospace once it first speaks (it asks for the theme at once), so its first frame is
-  // already in the host's look; until then a quiet ring, never a white flash.
+  // The window shows the holospace once the app's own page has drawn (its report says shown), or once it is refused,
+  // so nothing half-built or white is ever seen; until then a quiet ring. A shell that never says shown is shown at 8 s.
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
@@ -712,7 +712,7 @@ export function StorePage() {
     const tell = () => frame.current?.contentWindow?.postMessage({ holospaceHostTheme: lookOf() }, SHELL.origin);
     const hear = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
-      setReady(true);
+      if (e.data?.holospace?.shown || e.data?.holospace?.verdict === "bad") setReady(true);
       if (e.data?.holospaceAsks === "theme") tell();
       // An app the running one opens (the App Store's Open): a listed app, by its holo's SHA-256, opens in this window,
       // so the toolbar's back returns to where it was opened from.
@@ -730,7 +730,7 @@ export function StorePage() {
     <div className="relative min-h-0 flex-1">
       {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
       {!ready && !failed && <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-5 -translate-1/2 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />}
-      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} onLoad={() => setTimeout(() => setReady(true), 400)} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
+      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} onLoad={() => setTimeout(() => setReady(true), 8000)} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
         className={`absolute inset-0 size-full border-0 bg-transparent transition-opacity duration-300 [color-scheme:normal] ${ready ? "opacity-100" : "opacity-0"}`} />}
     </div>
   );
