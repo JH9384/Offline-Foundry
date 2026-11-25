@@ -16,6 +16,8 @@ Removed: upstream's Vercel and Neon sync unit test (`src/ipc/utils/vercel_neon_s
 
 Removed: upstream's 8 Neon unit tests (`*.test.ts` under `src/neon_admin/`, `src/ipc/utils/neon_*` and `src/prompts/neon_prompt.test.ts`), for the same reasons.
 
+Removed: upstream's Supabase unit tests (`*.test.ts` and `*.test.tsx` naming Supabase), for the same reasons: Supabase is an integration Foundry does not offer (`hologram.removed-integrations.tsx`).
+
 Changes to reused files are listed here, one line each, so upstream can be tracked:
 
 - `hologram.contracts.ts` (ours) also publishes imported input schemas as `window.__inputContracts`; the browser host validates and copies command inputs before effects, and returns typed refusals rather than synthesizing successful output.

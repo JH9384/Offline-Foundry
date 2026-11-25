@@ -15,6 +15,7 @@ import {
   Blocks,
   ChevronDown,
   CirclePlus,
+  CodeXml,
   Ellipsis,
   FlaskConical,
   HelpCircle,
@@ -665,9 +666,11 @@ const SHELL = new URL("https://hologram-technologies.github.io/holospace-shell/s
 const STORE = "https://uor-foundation.github.io/prism-app-store/";
 const INDEX = "https://registry.uor.foundation/index/";
 type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; holo: { sha256: string; url: string }; examples: { passed: number; total: number } };
-type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string };
+type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string; ide?: "none" | "closed" | "open" };
 const spaceAtom = atom<Space>({});
 const reloadAtom = atom(0);
+// The toolbar's IDE control: each press asks the holospace in the window to open or close its IDE on the running app.
+const ideAtom = atom(0);
 // Every app the Prism index lists with its holo named, read once per page. The holospace judges each as it opens it.
 let listing: Promise<Listed[]> | null = null;
 function listed(): Promise<Listed[]> {
@@ -694,6 +697,13 @@ export function StorePage() {
   // The window shows the holospace once the app's own page has drawn (its report says shown), or once it is refused,
   // so nothing half-built or white is ever seen; until then a quiet ring. A shell that never says shown is shown at 8 s.
   const [ready, setReady] = useState(false);
+  const ideAsks = useAtomValue(ideAtom);
+  const handled = useRef(ideAsks);
+  useEffect(() => {
+    if (ideAsks === handled.current) return;
+    handled.current = ideAsks;
+    frame.current?.contentWindow?.postMessage({ holospaceHostIde: "toggle" }, SHELL.origin);
+  }, [ideAsks]);
   useEffect(() => {
     let live = true;
     setSrc(null); setFailed(false); setReady(false); setSpace({ verdict: "wait" });
@@ -719,7 +729,7 @@ export function StorePage() {
       const opens = /^sha256:([0-9a-f]{64})$/.exec(e.data?.holospaceOpens?.app ?? "")?.[1];
       if (opens) navigate({ to: "/store", search: { app: opens } as never });
       const r = e.data?.holospace;
-      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, name: r.name ?? s.name, address: s.address ?? slugOf(r.name), link: s.link ?? (app ? undefined : STORE) }));
+      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, ide: r.ide ?? s.ide, name: r.name ?? s.name, address: s.address ?? slugOf(r.name), link: s.link ?? (app ? undefined : STORE) }));
     };
     const watch = new MutationObserver(tell);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-holo-palette", "data-holo-immersive"] });
@@ -730,8 +740,10 @@ export function StorePage() {
     <div className="relative min-h-0 flex-1">
       {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
       {!ready && !failed && <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-5 -translate-1/2 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />}
+      {/* The frame is light-scheme, as the holospace page is (its scheme is the default): a browser paints an opaque
+          ground behind a frame whose page differs in scheme, which in Immersive hid the photo behind a white page. */}
       {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} onLoad={() => setTimeout(() => setReady(true), 8000)} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
-        className={`absolute inset-0 size-full border-0 bg-transparent transition-opacity duration-300 [color-scheme:normal] ${ready ? "opacity-100" : "opacity-0"}`} />}
+        className={`absolute inset-0 size-full border-0 bg-transparent transition-opacity duration-300 [color-scheme:light] ${ready ? "opacity-100" : "opacity-0"}`} />}
     </div>
   );
 }
@@ -841,6 +853,8 @@ export function SiteHeader() {
   const canGoBack = useCanGoBack();
   const inStore = useIsActive()("/store");
   const [reloads, setReloads] = useAtom(reloadAtom);
+  const space = useAtomValue(spaceAtom);
+  const setIde = useSetAtom(ideAtom);
   // Reload opens the App Store's window again in a fresh holospace; anywhere else it reloads the page.
   const reload = () => (inStore ? setReloads((n) => n + 1) : location.reload());
   return (
@@ -858,6 +872,13 @@ export function SiteHeader() {
           <RotateCw key={reloads} aria-hidden="true" className={reloads ? "animate-[spin_.5s_cubic-bezier(.3,.7,.3,1)_1]" : undefined} />
         </button>
         <AddressBar />
+        {/* Prism IDE, embedded: audit and edit the code of the app running in the window, in its own holospace. */}
+        {inStore && space.ide && space.ide !== "none" && (
+          <button type="button" aria-label="Prism IDE: audit and edit this app's code" title="Prism IDE: audit and edit this app's code" aria-pressed={space.ide === "open"}
+            onClick={() => setIde((n) => n + 1)} className={`${toolButton} aria-pressed:bg-foreground/15 aria-pressed:text-foreground`}>
+            <CodeXml aria-hidden="true" />
+          </button>
+        )}
       </div>
     </header>
   );
