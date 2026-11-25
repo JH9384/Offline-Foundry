@@ -858,7 +858,7 @@ export function SiteHeader() {
   // Reload opens the App Store's window again in a fresh holospace; anywhere else it reloads the page.
   const reload = () => (inStore ? setReloads((n) => n + 1) : location.reload());
   return (
-    <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-[80px] backdrop-blur-xl backdrop-saturate-150 md:pr-[74px]">
+    <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-[80px] backdrop-blur-xl backdrop-saturate-150 md:pr-[75px] lg:pr-[77px]">
       <div className="flex w-full min-w-0 items-center gap-1 px-2.5 lg:px-3">
         <button type="button" data-slot="sidebar-trigger" data-mobile-menu="" aria-label="Menu" onClick={toggleSidebar} className={`${toolButton} md:hidden`}>
           <Menu aria-hidden="true" />
@@ -873,12 +873,12 @@ export function SiteHeader() {
         </button>
         <AddressBar />
         {/* Prism IDE, embedded: audit and edit the code of the app running in the window, in its own holospace. */}
-        {inStore && space.ide && space.ide !== "none" && (
-          <button type="button" aria-label="Prism IDE: audit and edit this app's code" title="Prism IDE: audit and edit this app's code" aria-pressed={space.ide === "open"}
-            onClick={() => setIde((n) => n + 1)} className={`${toolButton} aria-pressed:bg-foreground/15 aria-pressed:text-foreground`}>
-            <CodeXml aria-hidden="true" />
-          </button>
-        )}
+        {/* Always in the bar: it acts once the window runs an app whose holospace offers the IDE. */}
+        <button type="button" aria-label="Prism IDE: audit and edit this app's code" title="Prism IDE: audit and edit this app's code" aria-pressed={space.ide === "open"}
+          disabled={!(inStore && space.ide && space.ide !== "none")}
+          onClick={() => setIde((n) => n + 1)} className={`${toolButton} aria-pressed:bg-foreground/15 aria-pressed:text-foreground`}>
+          <CodeXml aria-hidden="true" />
+        </button>
       </div>
     </header>
   );

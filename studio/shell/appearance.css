@@ -5,19 +5,20 @@
 
 /* The switch: a sun at the top right, on the header bar's centre line (48 px high), above the renderer's UI; the popover under it. */
 .appearance {
-  position: fixed; top: 9px; right: 14px; z-index: 60; width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--popover); color: var(--popover-foreground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-  opacity: 0.85; transition: opacity 0.15s, transform 0.15s;
-}
-.appearance:hover { opacity: 1; transform: translateY(1px) scale(1.04); }
-.appearance:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; opacity: 1; }
+  position: fixed; top: 7px; right: 14px; z-index: 60; width: 34px; height: 34px; border-radius: 999px; border: 0; padding: 0;
+  background: transparent; color: color-mix(in srgb, var(--foreground) 80%, transparent); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, transform 0.15s; }
+/* Drawn as the toolbar's own buttons (AppSidebar's toolButton): no ring, no fill, an 18 px icon, a soft disc on hover. */
+.appearance svg { width: 18px; height: 18px; } .appearance:active { transform: scale(0.92); }
+.appearance:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--foreground); }
+.appearance:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* Full screen sits at the far right, the sun 8 px to its left (appearance.js draws it only where a page can
    fill the screen). The build screen on a phone (data-holo-pane) has a bottom bar whose right slot is the
    sun's; full screen keeps out of it there. */
 .has-fullscreen .appearance:not(.fullscreen) { right: 52px; }
 :root[data-holo-pane] .fullscreen { display: none; }
 :root[data-holo-pane].has-fullscreen .appearance:not(.fullscreen) { right: 14px; }
-@media (prefers-reduced-motion: reduce) { .appearance { transition: none; } .appearance:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .appearance { transition: none; } .appearance:active { transform: none; } }
 .popover {
   position: fixed; top: 46px; right: 14px; z-index: 61; width: 320px; padding: 16px; border-radius: calc(var(--radius) + 8px);
   border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground);
@@ -217,7 +218,7 @@
 @media (min-width: 768px) {
   [data-slot="sidebar-wrapper"] [data-slot="sidebar-inset"] { border: 1px solid var(--border); box-shadow: none; overflow: hidden; }
   /* The sun and full screen sit in the window's header bar, on its centre line and its 14 px inner margin. */
-  .appearance { top: 17px; right: 22px; }
+  .appearance { top: 16px; right: 22px; }
   .has-fullscreen .appearance:not(.fullscreen) { right: 60px; }
   .popover { top: 54px; right: 22px; }
 }
