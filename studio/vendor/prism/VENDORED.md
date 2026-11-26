@@ -18,7 +18,7 @@ Removed: upstream's 8 Neon unit tests (`*.test.ts` under `src/neon_admin/`, `src
 
 Removed: upstream's Supabase unit tests (`*.test.ts` and `*.test.tsx` naming Supabase), for the same reasons: Supabase is an integration Foundry does not offer (`hologram.removed-integrations.tsx`).
 
-Removed: upstream's Electron legacy safe-storage unit test (`src/main/safe_storage_legacy.test.ts`), for the same reasons: it tests the desktop app's main process, which the browser shell does not contain.
+Removed: upstream's Electron legacy safe-storage unit test (`src/main/safe_storage_legacy.test.ts`) and its deep link window readiness test (`src/main/deep_link_window_readiness.test.ts`), for the same reasons: they test the desktop app's main process, which the browser shell does not contain.
 
 Removed: upstream's sidebar state (`src/components/app-sidebar-state.ts`) and its unit test. `src/components/app-sidebar.tsx`, its only user, is replaced whole by `hologram.screens/AppSidebar.tsx`, which keeps its own layout, so the build never ships it and nothing imports it.
 Removed: upstream's Electron deep-link queue unit test (`src/main/deep_link_queue.test.ts`), for the same reasons: it tests the desktop app's main process, which the browser shell does not contain.

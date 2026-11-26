@@ -15,14 +15,18 @@ import {
   BookOpen,
   Blocks,
   ChevronDown,
+  CalendarDays,
   ChevronRight,
   CirclePlus,
   CodeXml,
   Ellipsis,
   FlaskConical,
+  Gamepad2,
+  GraduationCap,
   Folder,
   GripVertical,
   HelpCircle,
+  HeartPulse,
   House,
   KeyRound,
   LayoutGrid,
@@ -41,10 +45,12 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  SquareTerminal,
   Star,
   Store,
   TriangleAlert,
   UserRound,
+  Wallet,
   Workflow,
   Wrench,
   X,
@@ -167,15 +173,34 @@ const SIDEBAR_KEY = "holo.sidebar.v3";
 const THEATER = "/theater";
 const afterLibrary = (to: string) => (to === "/library" ? [to, THEATER] : [to]);
 const withTheater = (hidden: string[]) => [...hidden.filter((to) => to !== "/" && to !== THEATER), ...(hidden.includes("/library") ? [THEATER] : [])];
-// The visitor's own items: a name and the app it opens, a Prism app by its holo's SHA-256 or one of their own by id.
-// Their ids start with @; a built-in item keeps its route as its id and may be given another name (titles).
-type Custom = { id: string; title: string; target: { holo: string } | { app: number } };
+// The visitor's own items: a name and the app it opens, a Prism app by its holo's SHA-256, a listed Prism app by its
+// repository's name (the registry's newest build of it, whoever publishes it), or one of their own by id. Their ids
+// start with @; a built-in item keeps its route as its id and may be given another name (titles).
+type Target = { holo: string } | { listed: string } | { app: number };
+type Custom = { id: string; title: string; target: Target; kind?: string };
+// An item's mark says what kind of app it opens, read once from the app's own words when it is added, as the store
+// files apps: a game shows a gamepad, a tax app a wallet. An app of no kind found keeps the window mark.
+const KINDS: [string, RegExp, LucideIcon][] = [
+  ["game", /\b(game|games|chess|shooter|arena|rpg|adventure|expedition|serpent|roulette)\b/i, Gamepad2], ["finance", /\b(tax|taxes|pay|payment|finance|money|card)\b/i, Wallet],
+  ["health", /\b(health|fitness|marathon|training|run)\b/i, HeartPulse], ["learning", /\b(learn|learning|course|quiz|education)\b/i, GraduationCap],
+  ["code", /\b(code|developer|kernel|engine|compiler|platform)\b/i, SquareTerminal], ["security", /\b(security|verify|thread|audit)\b/i, ShieldCheck], ["events", /\b(event|events|rsvp|seat|calendar)\b/i, CalendarDays],
+];
+const kindOf = (words: string) => KINDS.find(([, test]) => test.test(words))?.[0];
+const markOf = (kind?: string) => KINDS.find(([k]) => k === kind)?.[2] ?? AppWindow;
+function Mark({ kind }: { kind?: string }) { const Icon = markOf(kind); return <Icon />; }
 // A group gathers items under one name, open or closed; its id starts with ^ and it stands in the order where it is.
 type Group = { id: string; title: string; items: string[]; open: boolean };
-const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store" && to !== "/messenger"), titles: {} as Record<string, string>, custom: [] as Custom[], groups: [] as Group[] };
+// At first: Home, the App Store and More, then My apps (Messenger and two games); everything else waits under More.
+const ROUTES = NAV.map((n) => n.to);
+const DEFAULT_LAYOUT = {
+  order: [...ROUTES.filter((to) => to !== "/messenger"), "^apps"], hidden: ROUTES.filter((to) => to !== "/" && to !== "/store" && to !== "/messenger"), titles: {} as Record<string, string>,
+  custom: [{ id: "@frontiers", title: "Frontiers", target: { listed: "frontiers-and-foundations" }, kind: "game" }, { id: "@serpent", title: "Serpent", target: { listed: "prism-serpent" }, kind: "game" }] as Custom[],
+  groups: [{ id: "^apps", title: "My apps", items: ["/messenger", "@frontiers", "@serpent"], open: true }] as Group[],
+};
 type Layout = typeof DEFAULT_LAYOUT;
 const isCustom = (c: Custom) => /^@\w+$/.test(c?.id) && typeof c.title === "string" && !!c.title.trim()
-  && ("holo" in (c.target ?? {}) ? /^[0-9a-f]{64}$/.test((c.target as { holo: string }).holo) : Number.isInteger((c.target as { app: number })?.app));
+  && ("holo" in (c.target ?? {}) ? /^[0-9a-f]{64}$/.test((c.target as { holo: string }).holo)
+    : "listed" in (c.target ?? {}) ? /^[\w.-]+$/.test((c.target as { listed: string }).listed) : Number.isInteger((c.target as { app: number })?.app));
 function readLayout(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "null");
@@ -187,7 +212,7 @@ function readLayout(): Layout {
     const grouped = groups.flatMap((g) => g.items);
     const order = [...known(saved.order), ...groups.map((g) => g.id).filter((id) => (saved.order ?? []).includes(id))];
     if (Array.isArray(saved.order)) order.sort((a, b) => saved.order.indexOf(a) - saved.order.indexOf(b));
-    DEFAULT_LAYOUT.order.forEach((to, i) => order.includes(to) || grouped.includes(to) || order.splice(order.indexOf(DEFAULT_LAYOUT.order[i - 1]) + 1, 0, to));
+    ROUTES.forEach((to, i) => order.includes(to) || grouped.includes(to) || order.splice(order.indexOf(ROUTES[i - 1]) + 1, 0, to));
     const titles = Object.fromEntries(Object.entries(saved.titles ?? {}).filter(([to, t]) => NAV.some((n) => n.to === to) && typeof t === "string")) as Record<string, string>;
     return { order: [...new Set(order)].filter((to) => !grouped.includes(to)), hidden: withTheater(known(saved.hidden)), titles, custom, groups };
   } catch { return DEFAULT_LAYOUT; }
@@ -343,11 +368,15 @@ export function AppSidebar() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
   const [prism, setPrism] = useState<Listed[]>([]);
-  useEffect(() => { if (picking) listed().then(setPrism, () => {}); }, [picking]);
+  // The Prism index is read only once the visitor asks for it (the picker, or an app open in the window), never
+  // when a page merely loads: a sidebar item named by its repository finds its build when it is pressed.
+  const opened = useLocation({ select: (l) => (l.search as { app?: string }).app });
+  useEffect(() => { if (picking || opened) listed().then(setPrism, () => {}); }, [picking, opened]);
+  const holoOf = (t: Target) => ("holo" in t ? t.holo : "listed" in t ? prism.find((a) => a.repository?.toLowerCase().split("/").pop() === t.listed)?.holo.sha256 : undefined);
   const keep = (next: Layout) => { setLayout(next); try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next)); } catch {} };
   const itemOf = (to: string): Nav & { custom?: Custom } => {
     const custom = layout.custom.find((c) => c.id === to);
-    return custom ? { title: custom.title, to, icon: AppWindow, custom } : { ...byTo(to), title: layout.titles[to] ?? byTo(to).title };
+    return custom ? { title: custom.title, to, icon: markOf(custom.kind), custom } : { ...byTo(to), title: layout.titles[to] ?? byTo(to).title };
   };
   const setGroup = (id: string, part: Partial<Group>) => keep({ ...layout, groups: layout.groups.map((g) => (g.id === id ? { ...g, ...part } : g)) });
   // Dropped on an item, an item makes a group of the two (named at once); dropped on a group, it joins it.
@@ -372,17 +401,16 @@ export function AppSidebar() {
     else if (!to.startsWith("@") && !to.startsWith("^")) keep({ ...layout, titles: Object.fromEntries(Object.entries({ ...layout.titles, [to]: title }).filter(([k, t]) => t && t !== byTo(k).title)) });
   };
   // The picker's choice: "add" puts it at the end of the sidebar, "+^id" at the end of that group, an @id is relinked.
-  const choose = (target: Custom["target"] | string, title: string) => {
+  const choose = (target: Custom["target"] | string, title: string, kind = kindOf(title)) => {
     const into = picking?.startsWith("+") ? picking.slice(1) : null;
     const id = typeof target === "string" ? target : `@${Date.now().toString(36)}`;
-    if (picking?.startsWith("@")) keep({ ...layout, custom: layout.custom.map((c) => (c.id === picking ? { ...c, target: target as Custom["target"] } : c)) });
-    else keep({ ...layout, hidden: withTheater(layout.hidden.filter((to) => to !== id)), custom: typeof target === "string" ? layout.custom : [...layout.custom, { id, title, target }],
+    if (picking?.startsWith("@")) keep({ ...layout, custom: layout.custom.map((c) => (c.id === picking ? { ...c, target: target as Custom["target"], kind } : c)) });
+    else keep({ ...layout, hidden: withTheater(layout.hidden.filter((to) => to !== id)), custom: typeof target === "string" ? layout.custom : [...layout.custom, { id, title, target, kind }],
       order: into ? layout.order.filter((t) => t !== id) : [...layout.order.filter((t) => t !== id), id], groups: layout.groups.map((g) => (g.id === into ? { ...g, open: true, items: [...g.items, id] } : g)) });
     setPicking(null);
   };
   // A custom item that opens the Prism app in the window is the one lit, not the App Store it opens in.
-  const opened = useLocation({ select: (l) => (l.search as { app?: string }).app });
-  const lit = layout.custom.find((c) => "holo" in c.target && c.target.holo === opened)?.id;
+  const lit = layout.custom.find((c) => opened && holoOf(c.target) === opened)?.id;
   const remove = (to: string) => {
     const groups = layout.groups.map((g) => ({ ...g, items: g.items.filter((t) => t !== to) }));
     keep({ ...layout, order: layout.order.filter((t) => t !== to && !groups.some((g) => g.id === t && !g.items.length)), custom: layout.custom.filter((c) => c.id !== to), groups: groups.filter((g) => g.items.length) });
@@ -392,7 +420,12 @@ export function AppSidebar() {
   const tucked = layout.order.filter((to) => layout.hidden.includes(to) && to !== THEATER).flatMap(afterLibrary).map(itemOf);
   // What the list now shows is the order kept; items tucked under More, and Theater, keep their places.
   const commit = (now: string[]) => { let i = 0; keep({ ...layout, order: layout.order.map((to) => (layout.hidden.includes(to) || to === THEATER ? to : now[i++])) }); };
-  const go = (c: Custom) => ("holo" in c.target ? navigate({ to: "/store", search: { app: c.target.holo } as never }) : openApp(c.target.app));
+  const go = async (c: Custom) => {
+    if ("app" in c.target) return openApp(c.target.app);
+    const sha = holoOf(c.target) ?? (await listed().then((all) => all.find((a) => "listed" in c.target && a.repository?.toLowerCase().split("/").pop() === c.target.listed)?.holo.sha256, () => undefined));
+    if (sha) navigate({ to: "/store", search: { app: sha } as never });
+    else toast.error(`${c.title} is not in the Prism registry right now.`);
+  };
   const open = (item: ReturnType<typeof itemOf>) => (item.to === SEARCH ? { onClick: () => setSearching(true) } : item.custom ? { onClick: () => go(item.custom!) } : {});
   const { apps } = useLoadApps();
   const openApp = useOpenApp();
@@ -592,11 +625,11 @@ export function AppSidebar() {
             </CommandGroup>
           )}
           <CommandGroup heading="Your apps">
-            {byRecency.map((a) => <CommandItem key={`a${a.id}`} value={`${a.name} #a${a.id}`} onSelect={() => choose({ app: a.id }, a.name)}><AppWindow />{a.name}</CommandItem>)}
+            {byRecency.map((a) => <CommandItem key={`a${a.id}`} value={`${a.name} #a${a.id}`} onSelect={() => choose({ app: a.id }, a.name)}><Mark kind={kindOf(a.name)} />{a.name}</CommandItem>)}
           </CommandGroup>
           <CommandGroup heading="Prism apps">
-            {prism.map((a) => <CommandItem key={a.holo.sha256} value={`${a.name} ${a.address} #${a.holo.sha256}`} onSelect={() => choose({ holo: a.holo.sha256 }, a.name)}>
-              <AppWindow />{a.name}<span className="ml-auto truncate text-xs text-muted-foreground">holo://{a.address}</span></CommandItem>)}
+            {prism.map((a) => <CommandItem key={a.holo.sha256} value={`${a.name} ${a.address} #${a.holo.sha256}`} onSelect={() => choose({ holo: a.holo.sha256 }, a.name, kindOf(`${a.name} ${a.purpose}`))}>
+              <Mark kind={kindOf(`${a.name} ${a.purpose}`)} />{a.name}<span className="ml-auto truncate text-xs text-muted-foreground">holo://{a.address}</span></CommandItem>)}
           </CommandGroup>
         </CommandList>
       </CommandDialog>
@@ -814,7 +847,7 @@ const INDEX = "https://uor-foundation.github.io/prism-registry/index/";
 const MESSENGER = "https://hologram-technologies.github.io/holo-messenger/";
 const MESSENGER_HOLO = { sha256: "0567f84562e45fd3c49be800eaa88a1e8c9858c9583710ca886ff692275b0cc9", url: `${MESSENGER}app.holo` };
 type Holo = { sha256: string; url: string };
-type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; holo: Holo; examples: { passed: number; total: number } };
+type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; repository?: string; holo: Holo; examples: { passed: number; total: number } };
 type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string; ide?: "none" | "closed" | "open" };
 // What a window opens: the shell's address, and what the address bar shows of it before the holospace reports.
 type Opened = { src: string; space: Space };
@@ -825,9 +858,11 @@ const ideAtom = atom(0);
 const isHolo = (h: Holo | undefined): h is Holo => /^[0-9a-f]{64}$/.test(h?.sha256 ?? "") && !!h?.url?.startsWith("https://");
 const opening = (holo: Holo, space: Space): Opened => ({ src: `${SHELL.href}#${new URLSearchParams({ app: `sha256:${holo.sha256}`, holo: holo.url, embed: "1" })}`, space });
 // Every app the Prism index lists with its holo named, read once per page. The holospace judges each as it opens it.
+// The pointer is asked for past the browser's cache: the registry replaces its snapshot and drops the old one, so a
+// pointer kept for minutes names a snapshot that is gone (404), and nothing listed would open.
 let listing: Promise<Listed[]> | null = null;
 function listed(): Promise<Listed[]> {
-  listing ??= fetch(`${INDEX}current.json`).then((r) => r.json()).then((p) => fetch(INDEX + p.path)).then((r) => r.json())
+  listing ??= fetch(`${INDEX}current.json`, { cache: "no-cache" }).then((r) => r.json()).then((p) => fetch(INDEX + p.path)).then((r) => r.json())
     .then((index) => (index.apps as Listed[]).filter((a) => isHolo(a.holo)))
     .catch((error) => { listing = null; throw error; });
   return listing;
