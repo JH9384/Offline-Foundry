@@ -16,7 +16,6 @@ import {
   Blocks,
   ChevronDown,
   CalendarDays,
-  ChevronRight,
   CirclePlus,
   CodeXml,
   Ellipsis,
@@ -32,6 +31,7 @@ import {
   LayoutGrid,
   Menu,
   MessageCircle,
+  Music,
   MessageSquare,
   MonitorPlay,
   Plug,
@@ -183,19 +183,19 @@ type Custom = { id: string; title: string; target: Target; kind?: string };
 const KINDS: [string, RegExp, LucideIcon][] = [
   ["game", /\b(game|games|chess|shooter|arena|rpg|adventure|expedition|serpent|roulette)\b/i, Gamepad2], ["finance", /\b(tax|taxes|pay|payment|finance|money|card)\b/i, Wallet],
   ["health", /\b(health|fitness|marathon|training|run)\b/i, HeartPulse], ["learning", /\b(learn|learning|course|quiz|education)\b/i, GraduationCap],
-  ["code", /\b(code|developer|kernel|engine|compiler|platform)\b/i, SquareTerminal], ["security", /\b(security|verify|thread|audit)\b/i, ShieldCheck], ["events", /\b(event|events|rsvp|seat|calendar)\b/i, CalendarDays],
+  ["music", /\b(music|song|songs|radio|podcast|podcasts|audiobook|audiobooks|player)\b/i, Music], ["code", /\b(code|developer|kernel|engine|compiler|platform)\b/i, SquareTerminal], ["security", /\b(security|verify|thread|audit)\b/i, ShieldCheck], ["events", /\b(event|events|rsvp|seat|calendar)\b/i, CalendarDays],
 ];
 const kindOf = (words: string) => KINDS.find(([, test]) => test.test(words))?.[0];
 const markOf = (kind?: string) => KINDS.find(([k]) => k === kind)?.[2] ?? AppWindow;
 function Mark({ kind }: { kind?: string }) { const Icon = markOf(kind); return <Icon />; }
 // A group gathers items under one name, open or closed; its id starts with ^ and it stands in the order where it is.
 type Group = { id: string; title: string; items: string[]; open: boolean };
-// At first: Home, the App Store and More, then My apps (Messenger and two games); everything else waits under More.
+// At first: Home, the App Store and More, then My apps (Music, Messenger and two games); everything else waits under More.
 const ROUTES = NAV.map((n) => n.to);
 const DEFAULT_LAYOUT = {
   order: [...ROUTES.filter((to) => to !== "/messenger"), "^apps"], hidden: ROUTES.filter((to) => to !== "/" && to !== "/store" && to !== "/messenger"), titles: {} as Record<string, string>,
-  custom: [{ id: "@frontiers", title: "Frontiers", target: { listed: "frontiers-and-foundations" }, kind: "game" }, { id: "@serpent", title: "Serpent", target: { listed: "prism-serpent" }, kind: "game" }] as Custom[],
-  groups: [{ id: "^apps", title: "My apps", items: ["/messenger", "@frontiers", "@serpent"], open: true }] as Group[],
+  custom: [{ id: "@music", title: "Music", target: { listed: "holo-play" }, kind: "music" }, { id: "@frontiers", title: "Frontiers", target: { listed: "frontiers-and-foundations" }, kind: "game" }, { id: "@serpent", title: "Serpent", target: { listed: "prism-serpent" }, kind: "game" }] as Custom[],
+  groups: [{ id: "^apps", title: "My apps", items: ["@music", "/messenger", "@frontiers", "@serpent"], open: true }] as Group[],
 };
 type Layout = typeof DEFAULT_LAYOUT;
 const isCustom = (c: Custom) => /^@\w+$/.test(c?.id) && typeof c.title === "string" && !!c.title.trim()
