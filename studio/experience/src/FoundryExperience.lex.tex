@@ -119,7 +119,7 @@ definition{
   name: oneIdForApps,
   parameters: [],
   result: String,
-  body: "Foundry keeps one Prism ID for the visitor, and every app it runs in a holospace window acts with that ID as itself: the holospace names the app by where it is published, a reserved name no real site has, and Foundry's Prism ID signs a session of the app's own for that name only. The app never holds the ID's keys and can never sign as Foundry or as another app. Nothing asks the visitor; an app's Prism ID panel is Foundry's own."
+  body: "Foundry keeps one Prism ID for the visitor, and every app it runs in a holospace window acts with that ID as itself: the holospace names the app by where it is published, a reserved name no real site has, and Foundry's Prism ID signs a session of the app's own for that name only. The app never holds the ID's keys and can never sign as Foundry or as another app. Nothing asks the visitor; an app's Prism ID panel is Foundry's own. The visitor's details (name, date of birth, address, email, phone) are their Prism ID's, private and optional, synced to their devices; an app may ask for some, and gets only what the visitor shares with it, in Foundry's Prism ID panel, where Shared with apps lets them stop it."
 }
 
 definition{

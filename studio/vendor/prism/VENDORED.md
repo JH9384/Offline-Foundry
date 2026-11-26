@@ -23,6 +23,8 @@ Removed: upstream's Electron legacy safe-storage unit test (`src/main/safe_stora
 Removed: upstream's sidebar state (`src/components/app-sidebar-state.ts`) and its unit test. `src/components/app-sidebar.tsx`, its only user, is replaced whole by `hologram.screens/AppSidebar.tsx`, which keeps its own layout, so the build never ships it and nothing imports it.
 Removed: upstream's Electron deep-link queue unit test (`src/main/deep_link_queue.test.ts`), for the same reasons: it tests the desktop app's main process, which the browser shell does not contain.
 
+Removed: upstream's Electron app relaunch request unit test (`src/main/app_relaunch_request.test.ts`), for the same reasons: it tests the desktop app's main process, which the browser shell does not contain.
+
 Changes to reused files are listed here, one line each, so upstream can be tracked:
 
 - `hologram.contracts.ts` (ours) also publishes imported input schemas as `window.__inputContracts`; the browser host validates and copies command inputs before effects, and returns typed refusals rather than synthesizing successful output.
