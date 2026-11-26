@@ -158,16 +158,17 @@ import { Route } from "@tanstack/react-router";
 import { TheaterPage } from "./components/FeaturedAppShowcase";
 const theaterRoute = new Route({ getParentRoute: () => rootRoute, path: "/theater", component: TheaterPage,
   validateSearch: (search: Record<string, unknown>): { play?: string } => (typeof search.play === "string" ? { play: search.play } : {}) });
-import { StorePage } from "./components/app-sidebar";
+import { MessengerPage, StorePage } from "./components/app-sidebar";
 const storeRoute = new Route({ getParentRoute: () => rootRoute, path: "/store", component: StorePage,
-  validateSearch: (search: Record<string, unknown>): { app?: string } => (typeof search.app === "string" && /^[0-9a-f]{64}$/.test(search.app) ? { app: search.app } : {}) });`,
+  validateSearch: (search: Record<string, unknown>): { app?: string } => (typeof search.app === "string" && /^[0-9a-f]{64}$/.test(search.app) ? { app: search.app } : {}) });
+const messengerRoute = new Route({ getParentRoute: () => rootRoute, path: "/messenger", component: MessengerPage });`,
   },
-  { file: "src/router.ts", from: `  mediaRoute,\n  chatRoute,`, to: `  mediaRoute,\n  theaterRoute,\n  storeRoute,\n  chatRoute,` },
+  { file: "src/router.ts", from: `  mediaRoute,\n  chatRoute,`, to: `  mediaRoute,\n  theaterRoute,\n  storeRoute,\n  messengerRoute,\n  chatRoute,` },
   {
     // The page sits in the sidebar's inset, under a site header, as in dashboard-01.
     file: "src/app/layout.tsx",
     from: `import { AppSidebar } from "@/components/app-sidebar";`,
-    to: `import { AppSidebar, MobileTabBar, SiteHeader } from "@/components/app-sidebar";\nimport { SidebarInset } from "@/components/ui/sidebar";`,
+    to: `import { AppSidebar, MessengerWindow, MobileTabBar, SiteHeader } from "@/components/app-sidebar";\nimport { SidebarInset } from "@/components/ui/sidebar";`,
   },
   {
     file: "src/app/layout.tsx",
@@ -190,9 +191,10 @@ const storeRoute = new Route({ getParentRoute: () => rootRoute, path: "/store", 
                   <SubscriptionStatusBanner />
                   <div
                     id="layout-main-content-container"
-                    className="flex min-h-0 w-full flex-1 overflow-x-hidden"
+                    className="relative flex min-h-0 w-full flex-1 overflow-x-hidden"
                   >
                     {children}
+                    <MessengerWindow />
                   </div>
                 </SidebarInset>
                 <MobileTabBar />`,

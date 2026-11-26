@@ -7,7 +7,7 @@
 // items: drag one to move it, or Alt with an arrow key. Every part is the kit's shadcn/ui component; upstream's
 // hooks and atoms supply the data and the navigation, so the screens behind it are unchanged. The site header is
 // a browser's toolbar: back, reload, and an address bar that finds any Prism app and opens it in the App Store's
-// window, an isolated holospace (StorePage).
+// window, an isolated holospace (StorePage). Messenger is Holo Messenger in such a window of its own (MessengerWindow).
 import {
   Activity,
   ArrowLeft,
@@ -23,6 +23,7 @@ import {
   KeyRound,
   LayoutGrid,
   Menu,
+  MessageCircle,
   MessageSquare,
   MonitorPlay,
   Plug,
@@ -144,6 +145,7 @@ const SEARCH = "#search";
 const NAV: Nav[] = [
   { title: "Home", to: "/", icon: House, exact: true },
   { title: "App Store", to: "/store", icon: ShoppingBag },
+  { title: "Messenger", to: "/messenger", icon: MessageCircle },
   { title: "Search", to: SEARCH, icon: Search },
   { title: "Apps", to: "/apps", icon: LayoutGrid },
   { title: "Library", to: "/library", icon: BookOpen },
@@ -152,21 +154,25 @@ const NAV: Nav[] = [
   { title: "Plugins", to: "/plugins", icon: Blocks },
 ];
 const byTo = (to: string) => NAV.find((n) => n.to === to)!;
-// The visitor's sidebar: its order, and what waits under More. Home always stays; it can move, never hide. Home
-// and the App Store are shown at first, the rest wait under More. Theater sits right after Library and goes where
+// The visitor's sidebar: its order, and what waits under More. Home always stays; it can move, never hide. Home,
+// the App Store and Messenger (FoundryExperience messengerInSidebar) are shown at first, the rest wait under More. Theater sits right after Library and goes where
 // Library goes (FoundryExperience theaterInSidebar): it is not moved, shown or hidden on its own. The choice is a
-// convenience of this browser, so it lives in localStorage and a page without it shows the defaults.
+// convenience of this browser, so it lives in localStorage and a page without it shows the defaults. An item a kept
+// layout has not met yet takes its place right after the item before it here, shown, and the visitor's order stays.
 const SIDEBAR_KEY = "holo.sidebar.v3";
 const THEATER = "/theater";
 const afterLibrary = (to: string) => (to === "/library" ? [to, THEATER] : [to]);
 const withTheater = (hidden: string[]) => [...hidden.filter((to) => to !== "/" && to !== THEATER), ...(hidden.includes("/library") ? [THEATER] : [])];
-const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store") };
+const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store" && to !== "/messenger") };
 type Layout = typeof DEFAULT_LAYOUT;
 function readLayout(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "null");
     const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter((to) => NAV.some((n) => n.to === to)) : []);
-    return saved ? { order: [...new Set([...known(saved.order), ...DEFAULT_LAYOUT.order])], hidden: withTheater(known(saved.hidden)) } : DEFAULT_LAYOUT;
+    if (!saved) return DEFAULT_LAYOUT;
+    const order = known(saved.order);
+    DEFAULT_LAYOUT.order.forEach((to, i) => order.includes(to) || order.splice(order.indexOf(DEFAULT_LAYOUT.order[i - 1]) + 1, 0, to));
+    return { order: [...new Set(order)], hidden: withTheater(known(saved.hidden)) };
   } catch { return DEFAULT_LAYOUT; }
 }
 // Drag: a press becomes a drag after 4 px, so a click is still a click. As the item passes another's middle the
@@ -347,7 +353,7 @@ export function AppSidebar() {
             <SidebarMenu ref={reorder.list} data-dragging={reorder.dragging ? "" : undefined} aria-describedby="reorder-help"
               className="data-[dragging]:cursor-grabbing data-[dragging]:select-none [&_[data-lifted]>*]:scale-[1.03] [&_[data-lifted]>*]:bg-popover [&_[data-lifted]>*]:shadow-lg [&_[data-lifted]]:z-10">
               {reorder.order.flatMap(afterLibrary).map(byTo).map((item) => (
-                <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : reorder.handle(item.to))}>
+                <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : reorder.handle(item.to))} {...(item.to === "/messenger" ? { onPointerEnter: warmMessenger, onFocusCapture: warmMessenger } : {})}>
                   <SidebarMenuButton asChild={item.to !== SEARCH} tooltip={tip(item.title)} isActive={item.to !== SEARCH && isActive(item.to, item.exact)} {...open(item)}
                     className="transition-[transform,box-shadow,background-color] duration-150">
                     {item.to === SEARCH ? <><item.icon /><span>{item.title}</span></> : <Link to={item.to}><item.icon /><span>{item.title}</span></Link>}
@@ -659,25 +665,33 @@ function RecentApps() {
   );
 }
 
-// The App Store's window is an isolated holospace: the Prism shell's page, on its own origin, in embed mode (no
-// bar of its own). It fetches the app, checks its bytes against the address it was asked for and runs it; this
-// page reads nothing of it and hears only its { holospace } reports and its theme request, from that frame alone.
+// An app's window is an isolated holospace: the Prism shell's page, on its own origin, in embed mode (no bar of its
+// own). It fetches the app, checks its bytes against the address it was asked for and runs it; this page reads nothing
+// of it and hears only its { holospace } reports, its theme request and the apps it opens, from that frame alone.
 const SHELL = new URL("https://hologram-technologies.github.io/holospace-shell/space.html");
 const STORE = "https://uor-foundation.github.io/prism-app-store/";
 // The Prism registry (UOR-Foundation/prism-registry): every app made with `npx prism-code@latest init`, rebuilt from
 // source, verified and addressed by BLAKE3. Same origin as this page, so no connect-src change.
 const INDEX = "https://uor-foundation.github.io/prism-registry/index/";
-type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; holo: { sha256: string; url: string }; examples: { passed: number; total: number } };
+// Messenger names its current holo in holo.json ({ sha256, url }); until it is published, its first published holo.
+const MESSENGER = "https://hologram-technologies.github.io/holo-messenger/";
+const MESSENGER_HOLO = { sha256: "0567f84562e45fd3c49be800eaa88a1e8c9858c9583710ca886ff692275b0cc9", url: `${MESSENGER}app.holo` };
+type Holo = { sha256: string; url: string };
+type Listed = { name: string; address: string; owner: string; purpose: string; fingerprint: string; live?: string; holo: Holo; examples: { passed: number; total: number } };
 type Space = { name?: string; address?: string; link?: string; verdict?: "wait" | "good" | "bad"; label?: string; ide?: "none" | "closed" | "open" };
+// What a window opens: the shell's address, and what the address bar shows of it before the holospace reports.
+type Opened = { src: string; space: Space };
 const spaceAtom = atom<Space>({});
 const reloadAtom = atom(0);
 // The toolbar's IDE control: each press asks the holospace in the window to open or close its IDE on the running app.
 const ideAtom = atom(0);
+const isHolo = (h: Holo | undefined): h is Holo => /^[0-9a-f]{64}$/.test(h?.sha256 ?? "") && !!h?.url?.startsWith("https://");
+const opening = (holo: Holo, space: Space): Opened => ({ src: `${SHELL.href}#${new URLSearchParams({ app: `sha256:${holo.sha256}`, holo: holo.url, embed: "1" })}`, space });
 // Every app the Prism index lists with its holo named, read once per page. The holospace judges each as it opens it.
 let listing: Promise<Listed[]> | null = null;
 function listed(): Promise<Listed[]> {
   listing ??= fetch(`${INDEX}current.json`).then((r) => r.json()).then((p) => fetch(INDEX + p.path)).then((r) => r.json())
-    .then((index) => (index.apps as Listed[]).filter((a) => /^[0-9a-f]{64}$/.test(a.holo?.sha256 ?? "") && a.holo.url?.startsWith("https://")))
+    .then((index) => (index.apps as Listed[]).filter((a) => isHolo(a.holo)))
     .catch((error) => { listing = null; throw error; });
   return listing;
 }
@@ -686,66 +700,114 @@ function listed(): Promise<Listed[]> {
 const slugOf = (name?: string) => name?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || undefined;
 const lookOf = () => (document.documentElement.dataset.holoImmersive === "on" ? "immersive" : document.documentElement.dataset.holoPalette === "light" ? "light" : "dark");
 
-// /store opens the App Store itself, at the address its published page names (it is rebuilt hourly, so never a
-// kept one); /store?app=<sha256> opens that listed app instead. Reload opens the same address in a fresh document.
-export function StorePage() {
-  const app = useLocation({ select: (l) => (l.search as { app?: string }).app });
+// The window shows the holospace once the app's own page has drawn (its report says shown), or once it is refused,
+// so nothing half-built or white is ever seen; until then a quiet ring. A shell that never says shown is shown at 8 s.
+// Reload, while the window is shown, opens the same address in a fresh document. A window kept while another page
+// shows (Messenger's) runs on, but tells the address bar nothing and opens nothing until it is shown again.
+function HolospaceWindow({ opened, failure, title, shown = true }: { opened: Opened | null; failure: string | null; title: string; shown?: boolean }) {
   const navigate = useNavigate();
-  const reloads = useAtomValue(reloadAtom);
   const setSpace = useSetAtom(spaceAtom);
+  const reloads = useAtomValue(reloadAtom);
+  const seen = useRef(reloads);
+  const [fresh, setFresh] = useState(0);
+  useEffect(() => { if (seen.current !== reloads) { seen.current = reloads; if (shown) setFresh((n) => n + 1); } }, [reloads, shown]);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  // The window shows the holospace once the app's own page has drawn (its report says shown), or once it is refused,
-  // so nothing half-built or white is ever seen; until then a quiet ring. A shell that never says shown is shown at 8 s.
-  const [ready, setReady] = useState(false);
   const ideAsks = useAtomValue(ideAtom);
   const handled = useRef(ideAsks);
   useEffect(() => {
     if (ideAsks === handled.current) return;
     handled.current = ideAsks;
-    frame.current?.contentWindow?.postMessage({ holospaceHostIde: "toggle" }, SHELL.origin);
-  }, [ideAsks]);
+    if (shown) frame.current?.contentWindow?.postMessage({ holospaceHostIde: "toggle" }, SHELL.origin);
+  }, [ideAsks, shown]);
+  const id = opened && `${opened.src}|${fresh}`;
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const ready = !!id && readyFor === id;
+  const [said, setSaid] = useState<{ id: string | null; r?: Space }>({ id: null });
+  const r = said.id === id ? said.r : undefined;
   useEffect(() => {
-    let live = true;
-    setSrc(null); setFailed(false); setReady(false); setSpace({ verdict: "wait" });
-    const where = app
-      ? listed().then((all) => {
-        const a = all.find((x) => x.holo.sha256 === app);
-        if (!a) throw new Error(`no listed app ${app}`);
-        if (live) setSpace({ name: a.name, address: a.address, link: a.live, verdict: "wait" });
-        return new URLSearchParams({ app: `sha256:${a.holo.sha256}`, holo: a.holo.url });
-      })
-      : fetch(STORE).then((r) => r.text()).then((page) => new URLSearchParams(new URL(/url=([^"]+)"/.exec(page)![1].replaceAll("&amp;", "&")).hash.slice(1)));
-    where.then((hash) => { hash.set("embed", "1"); if (live) setSrc(`${SHELL.href}#${hash}`); }, () => live && setFailed(true));
-    return () => { live = false; };
-  }, [app, setSpace]);
+    if (shown) setSpace({ ...opened?.space, verdict: "wait", ...(r && { verdict: r.verdict, label: r.label, ide: r.ide, name: r.name ?? opened?.space.name, address: opened?.space.address ?? slugOf(r.name) }) });
+  }, [shown, opened, r, setSpace]);
   useEffect(() => {
     const tell = () => frame.current?.contentWindow?.postMessage({ holospaceHostTheme: lookOf() }, SHELL.origin);
     const hear = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
-      if (e.data?.holospace?.shown || e.data?.holospace?.verdict === "bad") setReady(true);
+      if (e.data?.holospace?.shown || e.data?.holospace?.verdict === "bad") setReadyFor(id);
       if (e.data?.holospaceAsks === "theme") tell();
-      // An app the running one opens (the App Store's Open): a listed app, by its holo's SHA-256, opens in this window,
-      // so the toolbar's back returns to where it was opened from.
+      // An app the running one opens (the App Store's Open): a listed app, by its holo's SHA-256, opens in the App
+      // Store's window, so the toolbar's back returns to where it was opened from.
       const opens = /^sha256:([0-9a-f]{64})$/.exec(e.data?.holospaceOpens?.app ?? "")?.[1];
-      if (opens) navigate({ to: "/store", search: { app: opens } as never });
-      const r = e.data?.holospace;
-      if (r) setSpace((s) => ({ ...s, verdict: r.verdict, label: r.label, ide: r.ide ?? s.ide, name: r.name ?? s.name, address: s.address ?? slugOf(r.name), link: s.link ?? (app ? undefined : STORE) }));
+      if (opens && shown) navigate({ to: "/store", search: { app: opens } as never });
+      if (e.data?.holospace) setSaid({ id, r: e.data.holospace });
     };
     const watch = new MutationObserver(tell);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-holo-palette", "data-holo-immersive"] });
     addEventListener("message", hear);
     return () => { watch.disconnect(); removeEventListener("message", hear); };
-  }, [app, setSpace, navigate]);
+  }, [id, shown, navigate]);
   return (
     <div className="relative min-h-0 flex-1">
-      {failed && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{app ? "This app is not in the Prism index." : "The App Store could not be reached."} Reload to try again.</p>}
-      {!ready && !failed && <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-5 -translate-1/2 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />}
+      {failure && <p className="absolute inset-0 grid place-items-center p-8 text-center text-muted-foreground">{failure} Reload to try again.</p>}
+      {!ready && !failure && <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-5 -translate-1/2 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/60" />}
       {/* The frame is light-scheme, as the holospace page is (its scheme is the default): a browser paints an opaque
           ground behind a frame whose page differs in scheme, which in Immersive hid the photo behind a white page. */}
-      {src && <iframe ref={frame} key={`${src}|${reloads}`} src={src} onLoad={() => setTimeout(() => setReady(true), 8000)} title={app ? "Prism app" : "App Store"} allow="fullscreen; clipboard-write"
+      {opened && <iframe ref={frame} key={id} src={opened.src} onLoad={() => setTimeout(() => setReadyFor(id), 8000)} title={title} allow="fullscreen; clipboard-write"
         className={`absolute inset-0 size-full border-0 bg-transparent transition-opacity duration-300 [color-scheme:light] ${ready ? "opacity-100" : "opacity-0"}`} />}
+    </div>
+  );
+}
+
+// /store opens the App Store itself, at the address its published page names (it is rebuilt hourly, so never a
+// kept one); /store?app=<sha256> opens that listed app instead.
+export function StorePage() {
+  const app = useLocation({ select: (l) => (l.search as { app?: string }).app });
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setOpened(null); setFailed(false);
+    const where = app
+      ? listed().then((all) => {
+        const a = all.find((x) => x.holo.sha256 === app);
+        if (!a) throw new Error(`no listed app ${app}`);
+        return opening(a.holo, { name: a.name, address: a.address, link: a.live });
+      })
+      : fetch(STORE).then((r) => r.text()).then((page) => ({ src: `${SHELL.href}#${new URL(/url=([^"]+)"/.exec(page)![1].replaceAll("&amp;", "&")).hash.slice(1)}&embed=1`, space: { link: STORE } }));
+    where.then((o) => live && setOpened(o), () => live && setFailed(true));
+    return () => { live = false; };
+  }, [app]);
+  return <HolospaceWindow opened={opened} title={app ? "Prism app" : "App Store"}
+    failure={failed ? (app ? "This app is not in the Prism index." : "The App Store could not be reached.") : null} />;
+}
+
+// Messenger (FoundryExperience messengerInSidebar) is Holo Messenger in a holospace of its own. Its holo is read once
+// per page. The layout keeps the window from the first open on, hidden while another page shows, so returning is
+// instant and the app stays online; the route itself draws nothing.
+let messengerAt: Promise<Holo> | null = null;
+const messengerHolo = () => (messengerAt ??= fetch(`${MESSENGER}holo.json`).then((r) => r.json())
+  .then((h) => ({ sha256: h.sha256, url: new URL(h.url, MESSENGER).href })).then((h) => (isHolo(h) ? h : MESSENGER_HOLO), () => MESSENGER_HOLO));
+// When the visitor reaches for Messenger (the pointer on its sidebar item, or the keyboard's focus), the pointer is
+// read and the shell is loaded once with no app, in a hidden frame, then let go: its page and modules are then in the
+// cache the window's frame reads. The browser keeps a frame's cache apart by the page it sits in, so a prefetch from
+// this page would not reach it. On a cold cache a first open drew in 1.3 to 3.6 s without this and in 0.56 s with
+// it. Only a visitor who goes toward Messenger loads another site's page; nobody else's Foundry does.
+let warmed = false;
+function warmMessenger() {
+  if (warmed) return; warmed = true; messengerHolo();
+  const warm = Object.assign(document.createElement("iframe"), { src: `${SHELL.href}#embed=1`, hidden: true, title: "" });
+  warm.onload = () => setTimeout(() => warm.remove(), 3000);
+  document.body.append(warm);
+}
+export const MessengerPage = () => null;
+export function MessengerWindow() {
+  const on = useIsActive()("/messenger");
+  const [asked, setAsked] = useState(false);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  if (on && !asked) setAsked(true);
+  useEffect(() => { if (asked) messengerHolo().then((h) => setOpened(opening(h, { address: "messenger" }))); }, [asked]);
+  if (!asked) return null;
+  return (
+    <div className={`absolute inset-0 flex ${on ? "" : "invisible"}`}>
+      <HolospaceWindow opened={opened} failure={null} title="Messenger" shown={on} />
     </div>
   );
 }
@@ -758,6 +820,7 @@ const toolButton = "inline-flex size-[34px] shrink-0 items-center justify-center
 // the header names the page).
 const TITLES: [string, string][] = [
   ["/store", "App Store"],
+  ["/messenger", "Messenger"],
   ["/apps", "Apps"],
   ["/templates", "Templates"],
   ["/library", "Library"],
@@ -774,7 +837,7 @@ function AddressBar() {
   const navigate = useNavigate();
   const isActive = useIsActive();
   const space = useAtomValue(spaceAtom);
-  const at = isActive("/store") && space.address ? space.address : null;
+  const at = (isActive("/store") || isActive("/messenger")) && space.address ? space.address : null;
   const page = at ? undefined : TITLES.find(([p]) => isActive(p))?.[1];
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
@@ -853,12 +916,13 @@ export function SiteHeader() {
   const { toggleSidebar } = useSidebar();
   const router = useRouter();
   const canGoBack = useCanGoBack();
-  const inStore = useIsActive()("/store");
+  const isActive = useIsActive();
+  const inWindow = isActive("/store") || isActive("/messenger");
   const [reloads, setReloads] = useAtom(reloadAtom);
   const space = useAtomValue(spaceAtom);
   const setIde = useSetAtom(ideAtom);
-  // Reload opens the App Store's window again in a fresh holospace; anywhere else it reloads the page.
-  const reload = () => (inStore ? setReloads((n) => n + 1) : location.reload());
+  // Reload opens the App Store's or Messenger's window again in a fresh holospace; anywhere else it reloads the page.
+  const reload = () => (inWindow ? setReloads((n) => n + 1) : location.reload());
   return (
     <header className="relative z-20 flex h-(--header-height) shrink-0 items-center border-b bg-background/60 pr-[80px] backdrop-blur-xl backdrop-saturate-150 md:pr-[75px] lg:pr-[77px]">
       <div className="flex w-full min-w-0 items-center gap-1 px-2.5 lg:px-3">
@@ -877,7 +941,7 @@ export function SiteHeader() {
         {/* Prism IDE, embedded: audit and edit the code of the app running in the window, in its own holospace. */}
         {/* Always in the bar: it acts once the window runs an app whose holospace offers the IDE. */}
         <button type="button" aria-label="Prism IDE: audit and edit this app's code" title="Prism IDE: audit and edit this app's code" aria-pressed={space.ide === "open"}
-          disabled={!(inStore && space.ide && space.ide !== "none")}
+          disabled={!(inWindow && space.ide && space.ide !== "none")}
           onClick={() => setIde((n) => n + 1)} className={`${toolButton} aria-pressed:bg-foreground/15 aria-pressed:text-foreground`}>
           <CodeXml aria-hidden="true" />
         </button>
