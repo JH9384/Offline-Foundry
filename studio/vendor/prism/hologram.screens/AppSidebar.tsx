@@ -11,13 +11,17 @@
 import {
   Activity,
   ArrowLeft,
+  AppWindow,
   BookOpen,
   Blocks,
   ChevronDown,
+  ChevronRight,
   CirclePlus,
   CodeXml,
   Ellipsis,
   FlaskConical,
+  Folder,
+  GripVertical,
   HelpCircle,
   House,
   KeyRound,
@@ -27,6 +31,8 @@ import {
   MessageSquare,
   MonitorPlay,
   Plug,
+  Plus,
+  RotateCcw,
   RotateCw,
   Search,
   Settings,
@@ -46,7 +52,7 @@ import {
 } from "lucide-react";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { selectedAppIdAtom } from "@/atoms/appAtoms";
@@ -59,9 +65,7 @@ import type { AppSearchResult } from "@/lib/schemas";
 import { useLoadApps } from "@/hooks/useLoadApps";
 import { useOpenApp } from "@/hooks/useOpenApp";
 import { useSelectChat } from "@/hooks/useSelectChat";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,7 +73,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -87,6 +90,7 @@ import {
   SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -163,29 +167,44 @@ const SIDEBAR_KEY = "holo.sidebar.v3";
 const THEATER = "/theater";
 const afterLibrary = (to: string) => (to === "/library" ? [to, THEATER] : [to]);
 const withTheater = (hidden: string[]) => [...hidden.filter((to) => to !== "/" && to !== THEATER), ...(hidden.includes("/library") ? [THEATER] : [])];
-const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store" && to !== "/messenger") };
+// The visitor's own items: a name and the app it opens, a Prism app by its holo's SHA-256 or one of their own by id.
+// Their ids start with @; a built-in item keeps its route as its id and may be given another name (titles).
+type Custom = { id: string; title: string; target: { holo: string } | { app: number } };
+// A group gathers items under one name, open or closed; its id starts with ^ and it stands in the order where it is.
+type Group = { id: string; title: string; items: string[]; open: boolean };
+const DEFAULT_LAYOUT = { order: NAV.map((n) => n.to), hidden: NAV.map((n) => n.to).filter((to) => to !== "/" && to !== "/store" && to !== "/messenger"), titles: {} as Record<string, string>, custom: [] as Custom[], groups: [] as Group[] };
 type Layout = typeof DEFAULT_LAYOUT;
+const isCustom = (c: Custom) => /^@\w+$/.test(c?.id) && typeof c.title === "string" && !!c.title.trim()
+  && ("holo" in (c.target ?? {}) ? /^[0-9a-f]{64}$/.test((c.target as { holo: string }).holo) : Number.isInteger((c.target as { app: number })?.app));
 function readLayout(): Layout {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "null");
-    const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter((to) => NAV.some((n) => n.to === to)) : []);
     if (!saved) return DEFAULT_LAYOUT;
-    const order = known(saved.order);
-    DEFAULT_LAYOUT.order.forEach((to, i) => order.includes(to) || order.splice(order.indexOf(DEFAULT_LAYOUT.order[i - 1]) + 1, 0, to));
-    return { order: [...new Set(order)], hidden: withTheater(known(saved.hidden)) };
+    const custom: Custom[] = Array.isArray(saved.custom) ? saved.custom.filter(isCustom) : [];
+    const known = (list: unknown): string[] => (Array.isArray(list) ? list.filter((to) => NAV.some((n) => n.to === to) || custom.some((c) => c.id === to)) : []);
+    const groups: Group[] = (Array.isArray(saved.groups) ? saved.groups : []).filter((g: Group) => /^\^\w+$/.test(g?.id) && typeof g.title === "string")
+      .map((g: Group) => ({ id: g.id, title: g.title, open: g.open !== false, items: known(g.items) })).filter((g: Group) => g.items.length > 0);
+    const grouped = groups.flatMap((g) => g.items);
+    const order = [...known(saved.order), ...groups.map((g) => g.id).filter((id) => (saved.order ?? []).includes(id))];
+    if (Array.isArray(saved.order)) order.sort((a, b) => saved.order.indexOf(a) - saved.order.indexOf(b));
+    DEFAULT_LAYOUT.order.forEach((to, i) => order.includes(to) || grouped.includes(to) || order.splice(order.indexOf(DEFAULT_LAYOUT.order[i - 1]) + 1, 0, to));
+    const titles = Object.fromEntries(Object.entries(saved.titles ?? {}).filter(([to, t]) => NAV.some((n) => n.to === to) && typeof t === "string")) as Record<string, string>;
+    return { order: [...new Set(order)].filter((to) => !grouped.includes(to)), hidden: withTheater(known(saved.hidden)), titles, custom, groups };
   } catch { return DEFAULT_LAYOUT; }
 }
 // Drag: a press becomes a drag after 4 px, so a click is still a click. As the item passes another's middle the
 // list reorders under it, and every item slides from where it was (FLIP), so the list always shows where it lands.
-// Letting go keeps the order; Escape puts it back.
-function useReorder(ids: string[], commit: (ids: string[]) => void) {
+// Letting go keeps the order; Escape puts it back. With `join`, held over the middle of another item it lights that
+// item instead, and letting go there joins the two (a group). A list reads its own rows only, not a nested list's.
+function useReorder(ids: string[], commit: (ids: string[]) => void, join?: (id: string, into: string) => void) {
   const [live, setLive] = useState<string[] | null>(null);
+  const [into, setInto] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const tops = useRef(new Map<string, number>());
-  const drag = useRef<{ id: string; y0: number; started: boolean } | null>(null);
+  const drag = useRef<{ id: string; y0: number; started: boolean; into?: string | null } | null>(null);
   const order = live ?? ids;
   useLayoutEffect(() => {
-    for (const el of list.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? []) {
+    for (const el of list.current?.querySelectorAll<HTMLElement>(":scope > [data-nav]") ?? []) {
       const was = tops.current.get(el.dataset.nav!), now = el.getBoundingClientRect().top;
       if (was !== undefined && was !== now) el.animate([{ transform: `translateY(${was - now}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
       tops.current.set(el.dataset.nav!, now);
@@ -196,7 +215,11 @@ function useReorder(ids: string[], commit: (ids: string[]) => void) {
       const d = drag.current;
       if (!d || (!d.started && Math.abs(e.clientY - d.y0) < 4)) return;
       d.started = true;
-      const rows = [...(list.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? [])].filter((el) => el.dataset.nav !== d.id);
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>(":scope > [data-nav]") ?? [])].filter((el) => el.dataset.nav !== d.id);
+      const over = join && !d.id.startsWith("^") ? rows.find((el) => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height * 0.3 && e.clientY < r.bottom - r.height * 0.3; }) : undefined;
+      d.into = over && over.dataset.nav !== THEATER ? over.dataset.nav! : null;
+      setInto(d.into);
+      if (d.into) return;
       const at = rows.findIndex((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
       const rest = rows.map((el) => el.dataset.nav!);
       rest.splice(at < 0 ? rest.length : at, 0, d.id);
@@ -210,6 +233,8 @@ function useReorder(ids: string[], commit: (ids: string[]) => void) {
       const swallow = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
       addEventListener("click", swallow, { capture: true, once: true });
       setTimeout(() => removeEventListener("click", swallow, true), 0);
+      setInto(null);
+      if (keep && d.into) { setLive(null); join?.(d.id, d.into); return; }
       setLive((was) => { if (keep && was) commit(was); return null; });
     };
     const up = () => end(true);
@@ -218,10 +243,11 @@ function useReorder(ids: string[], commit: (ids: string[]) => void) {
     addEventListener("pointerup", up);
     addEventListener("keydown", key);
     return () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("keydown", key); };
-  }, [commit]);
+  }, [commit, join]);
   const handle = (id: string) => ({
     "data-nav": id,
-    "data-lifted": live && drag.current?.id === id ? "" : undefined,
+    "data-lifted": (live || into) && drag.current?.id === id ? "" : undefined,
+    "data-into": into === id ? "" : undefined,
     onPointerDown: (e: React.PointerEvent) => { if (e.button === 0 && e.pointerType !== "touch") drag.current = { id, y0: e.clientY, started: false }; },
     // An item is a link, and a link the browser drags itself would take the pointer from this one.
     onDragStart: (e: React.DragEvent) => e.preventDefault(),
@@ -236,6 +262,20 @@ function useReorder(ids: string[], commit: (ids: string[]) => void) {
     },
   });
   return { order, list, handle, dragging: live !== null };
+}
+type Handle = ReturnType<typeof useReorder>["handle"];
+// `children` (More) stand after the items and before the groups, so a group reads as a section under the menu.
+function Reorderable({ ids, commit, join, render, className = "", children }: { ids: string[]; commit: (ids: string[]) => void; join?: (id: string, into: string) => void;
+  render: (id: string, handle: Handle) => ReactNode; className?: string; children?: ReactNode }) {
+  const reorder = useReorder(ids, commit, join);
+  return (
+    <SidebarMenu ref={reorder.list} data-dragging={reorder.dragging ? "" : undefined} aria-describedby="reorder-help"
+      className={`data-[dragging]:cursor-grabbing data-[dragging]:select-none [&>[data-lifted]>*]:scale-[1.03] [&>[data-lifted]>*]:bg-popover [&>[data-lifted]>*]:shadow-lg [&>[data-lifted]]:z-10 [&>[data-into]>*:first-child]:bg-sidebar-accent [&>[data-into]>*:first-child]:ring-2 [&>[data-into]>*:first-child]:ring-sidebar-ring ${className}`}>
+      {reorder.order.filter((id) => !id.startsWith("^")).flatMap(afterLibrary).map((id) => render(id, reorder.handle))}
+      {children}
+      {reorder.order.filter((id) => id.startsWith("^")).map((id) => render(id, reorder.handle))}
+    </SidebarMenu>
+  );
 }
 const RECENT_APPS = 8;
 const RECENT_CHATS = 6;
@@ -297,14 +337,63 @@ export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
   const [layout, setLayout] = useState(readLayout);
-  const [editing, setEditing] = useState(false);
+  // An item's grip: drag it to move the item, press it for the item's menu. Renaming is in place; the picker adds an
+  // item ("add") or changes what a custom item opens (its id); its choices are Foundry's pages, your apps, Prism's apps.
+  const [menu, setMenu] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [prism, setPrism] = useState<Listed[]>([]);
+  useEffect(() => { if (picking) listed().then(setPrism, () => {}); }, [picking]);
   const keep = (next: Layout) => { setLayout(next); try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next)); } catch {} };
+  const itemOf = (to: string): Nav & { custom?: Custom } => {
+    const custom = layout.custom.find((c) => c.id === to);
+    return custom ? { title: custom.title, to, icon: AppWindow, custom } : { ...byTo(to), title: layout.titles[to] ?? byTo(to).title };
+  };
+  const setGroup = (id: string, part: Partial<Group>) => keep({ ...layout, groups: layout.groups.map((g) => (g.id === id ? { ...g, ...part } : g)) });
+  // Dropped on an item, an item makes a group of the two (named at once); dropped on a group, it joins it.
+  const join = (id: string, into: string) => {
+    const order = layout.order.filter((t) => t !== id);
+    if (into.startsWith("^")) return keep({ ...layout, order, groups: layout.groups.map((g) => (g.id === into ? { ...g, open: true, items: [...g.items, id] } : g)) });
+    const g: Group = { id: `^${Date.now().toString(36)}`, title: "New group", items: [into, id], open: true };
+    keep({ ...layout, order: order.map((t) => (t === into ? g.id : t)), groups: [...layout.groups, g] });
+    setTimeout(() => setRenaming(g.id));
+  };
+  // An item taken out of its group goes right after it; a group left empty goes.
+  const leave = (id: string, g: Group) => {
+    const items = g.items.filter((t) => t !== id);
+    keep({ ...layout, order: layout.order.flatMap((t) => (t !== g.id ? [t] : items.length ? [t, id] : [id])), groups: items.length ? layout.groups.map((x) => (x.id === g.id ? { ...x, items } : x)) : layout.groups.filter((x) => x.id !== g.id) });
+  };
+  const ungroup = (g: Group) => keep({ ...layout, order: layout.order.flatMap((t) => (t === g.id ? g.items : [t])), groups: layout.groups.filter((x) => x.id !== g.id) });
+  const rename = (to: string, name: string) => {
+    const title = name.trim();
+    setRenaming(null);
+    if (to.startsWith("^")) setGroup(to, { title: title || "Group" });
+    else if (title && to.startsWith("@")) keep({ ...layout, custom: layout.custom.map((c) => (c.id === to ? { ...c, title } : c)) });
+    else if (!to.startsWith("@") && !to.startsWith("^")) keep({ ...layout, titles: Object.fromEntries(Object.entries({ ...layout.titles, [to]: title }).filter(([k, t]) => t && t !== byTo(k).title)) });
+  };
+  // The picker's choice: "add" puts it at the end of the sidebar, "+^id" at the end of that group, an @id is relinked.
+  const choose = (target: Custom["target"] | string, title: string) => {
+    const into = picking?.startsWith("+") ? picking.slice(1) : null;
+    const id = typeof target === "string" ? target : `@${Date.now().toString(36)}`;
+    if (picking?.startsWith("@")) keep({ ...layout, custom: layout.custom.map((c) => (c.id === picking ? { ...c, target: target as Custom["target"] } : c)) });
+    else keep({ ...layout, hidden: withTheater(layout.hidden.filter((to) => to !== id)), custom: typeof target === "string" ? layout.custom : [...layout.custom, { id, title, target }],
+      order: into ? layout.order.filter((t) => t !== id) : [...layout.order.filter((t) => t !== id), id], groups: layout.groups.map((g) => (g.id === into ? { ...g, open: true, items: [...g.items, id] } : g)) });
+    setPicking(null);
+  };
+  // A custom item that opens the Prism app in the window is the one lit, not the App Store it opens in.
+  const opened = useLocation({ select: (l) => (l.search as { app?: string }).app });
+  const lit = layout.custom.find((c) => "holo" in c.target && c.target.holo === opened)?.id;
+  const remove = (to: string) => {
+    const groups = layout.groups.map((g) => ({ ...g, items: g.items.filter((t) => t !== to) }));
+    keep({ ...layout, order: layout.order.filter((t) => t !== to && !groups.some((g) => g.id === t && !g.items.length)), custom: layout.custom.filter((c) => c.id !== to), groups: groups.filter((g) => g.items.length) });
+  };
   const toggle = (to: string) => keep({ ...layout, hidden: withTheater(layout.hidden.includes(to) ? layout.hidden.filter((t) => t !== to) : [...layout.hidden, to]) });
   const shown = layout.order.filter((to) => !layout.hidden.includes(to) && to !== THEATER);
-  const tucked = layout.order.filter((to) => layout.hidden.includes(to) && to !== THEATER).flatMap(afterLibrary).map(byTo);
+  const tucked = layout.order.filter((to) => layout.hidden.includes(to) && to !== THEATER).flatMap(afterLibrary).map(itemOf);
   // What the list now shows is the order kept; items tucked under More, and Theater, keep their places.
-  const reorder = useReorder(shown, (now) => { let i = 0; keep({ ...layout, order: layout.order.map((to) => (layout.hidden.includes(to) || to === THEATER ? to : now[i++])) }); });
-  const open = (item: Nav) => (item.to === SEARCH ? { onClick: () => setSearching(true) } : {});
+  const commit = (now: string[]) => { let i = 0; keep({ ...layout, order: layout.order.map((to) => (layout.hidden.includes(to) || to === THEATER ? to : now[i++])) }); };
+  const go = (c: Custom) => ("holo" in c.target ? navigate({ to: "/store", search: { app: c.target.holo } as never }) : openApp(c.target.app));
+  const open = (item: ReturnType<typeof itemOf>) => (item.to === SEARCH ? { onClick: () => setSearching(true) } : item.custom ? { onClick: () => go(item.custom!) } : {});
   const { apps } = useLoadApps();
   const openApp = useOpenApp();
   const { selectChat } = useSelectChat();
@@ -316,6 +405,65 @@ export function AppSidebar() {
     setSelectedChatId(null);
     navigate({ to: "/" });
   };
+
+  // A name, or its field while it is renamed; Enter keeps it, Escape keeps the old one.
+  const label = (id: string, title: string) => (renaming === id
+    ? <input autoFocus defaultValue={title} aria-label={`Name of ${title}`} onFocus={(e) => e.target.select()} onBlur={(e) => rename(id, e.target.value)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = title; e.currentTarget.blur(); } }}
+        className="min-w-0 flex-1 rounded-sm bg-transparent px-1 outline-hidden ring-1 ring-sidebar-ring" />
+    : <span>{title}</span>);
+  // The grip at an item's right: dragged it moves the item, pressed it opens the item's menu.
+  const grip = (id: string, title: string, items: ReactNode) => (
+    <DropdownMenu modal={false} open={menu === id} onOpenChange={(on) => setMenu(on ? id : null)}>
+      <DropdownMenuTrigger asChild>
+        <SidebarMenuAction showOnHover aria-label={`Move or edit ${title}`} title="Drag to move or group, click to edit"
+          onPointerDown={(e: React.PointerEvent) => e.preventDefault()} onClick={() => setMenu(id)}
+          className="top-1/2! -translate-y-1/2 cursor-grab text-sidebar-foreground/60 hover:text-sidebar-foreground active:cursor-grabbing">
+          <GripVertical />
+        </SidebarMenuAction>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side={isMobile ? "bottom" : "right"} align="start" className="min-w-44">
+        <DropdownMenuItem onSelect={() => setTimeout(() => setRenaming(id))}>Rename</DropdownMenuItem>
+        {items}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const row = (item: ReturnType<typeof itemOf>, handle: Handle, group?: Group) => {
+    const plain = item.to === SEARCH || !!item.custom, editing = renaming === item.to;
+    return (
+      <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : handle(item.to))} {...(item.to === "/messenger" ? { onPointerEnter: warmMessenger, onFocusCapture: warmMessenger } : {})}>
+        <SidebarMenuButton asChild={editing || !plain} tooltip={tip(item.title)} isActive={item.custom ? item.to === lit : !plain && isActive(item.to, item.exact) && !(item.to === "/store" && lit)} {...(editing ? {} : open(item))}
+          className="transition-[transform,box-shadow,background-color] duration-150">
+          {editing ? <div><item.icon />{label(item.to, item.title)}</div> : plain ? <><item.icon />{label(item.to, item.title)}</> : <Link to={item.to}><item.icon />{label(item.to, item.title)}</Link>}
+        </SidebarMenuButton>
+        {item.to !== THEATER && !editing && grip(item.to, item.title, <>
+          {item.custom && <DropdownMenuItem onSelect={() => setPicking(item.to)}>Change app…</DropdownMenuItem>}
+          {group && <DropdownMenuItem onSelect={() => leave(item.to, group)}>Move out of group</DropdownMenuItem>}
+          {item.custom ? <DropdownMenuItem variant="destructive" onSelect={() => remove(item.to)}>Remove</DropdownMenuItem>
+            : !group && item.to !== "/" && <DropdownMenuItem onSelect={() => toggle(item.to)}>Move to More</DropdownMenuItem>}
+        </>)}
+      </SidebarMenuItem>
+    );
+  };
+  // A group is a section, as Claude's sidebar draws one: a quiet heading whose name folds it, "+" and the grip at its
+  // right, and its items under it at the sidebar's own indent, reordering among themselves.
+  const groupRow = (g: Group, handle: Handle) => (
+    <Fragment key={g.id}>
+      <SidebarMenuItem {...handle(g.id)} className="mt-3 first:mt-0">
+        <SidebarMenuButton asChild={renaming === g.id} size="sm" tooltip={tip(g.title)} aria-expanded={g.open} onClick={renaming === g.id ? undefined : () => setGroup(g.id, { open: !g.open })}
+          className="pr-14! text-xs font-medium text-sidebar-foreground/55 hover:bg-transparent hover:text-sidebar-foreground">
+          {renaming === g.id ? <div>{label(g.id, g.title)}</div>
+            : <><Folder className="hidden group-data-[collapsible=icon]:block" />{label(g.id, g.title)}<ChevronDown className={`size-3! shrink-0 transition-transform group-data-[collapsible=icon]:hidden ${g.open ? "" : "-rotate-90"}`} /></>}
+        </SidebarMenuButton>
+        {renaming !== g.id && (
+          <SidebarMenuAction showOnHover aria-label={`Add to ${g.title}`} title={`Add to ${g.title}`} onClick={() => setPicking(`+${g.id}`)}
+            className="top-1/2! right-7! -translate-y-1/2 text-sidebar-foreground/60 hover:text-sidebar-foreground"><Plus /></SidebarMenuAction>
+        )}
+        {renaming !== g.id && grip(g.id, g.title, <DropdownMenuItem onSelect={() => ungroup(g)}>Ungroup</DropdownMenuItem>)}
+      </SidebarMenuItem>
+      {g.open && <li><Reorderable ids={g.items} commit={(items) => setGroup(g.id, { items })} render={(id, h) => row(itemOf(id), h, g)} /></li>}
+    </Fragment>
+  );
 
   // Settings opens over the page; on a phone the sidebar's Sheet steps aside first.
   const openSettings = () => { if (isMobile) setOpenMobile(false); setSettingsOpen(true); };
@@ -350,16 +498,10 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
-            <SidebarMenu ref={reorder.list} data-dragging={reorder.dragging ? "" : undefined} aria-describedby="reorder-help"
-              className="data-[dragging]:cursor-grabbing data-[dragging]:select-none [&_[data-lifted]>*]:scale-[1.03] [&_[data-lifted]>*]:bg-popover [&_[data-lifted]>*]:shadow-lg [&_[data-lifted]]:z-10">
-              {reorder.order.flatMap(afterLibrary).map(byTo).map((item) => (
-                <SidebarMenuItem key={item.to} {...(item.to === THEATER ? {} : reorder.handle(item.to))} {...(item.to === "/messenger" ? { onPointerEnter: warmMessenger, onFocusCapture: warmMessenger } : {})}>
-                  <SidebarMenuButton asChild={item.to !== SEARCH} tooltip={tip(item.title)} isActive={item.to !== SEARCH && isActive(item.to, item.exact)} {...open(item)}
-                    className="transition-[transform,box-shadow,background-color] duration-150">
-                    {item.to === SEARCH ? <><item.icon /><span>{item.title}</span></> : <Link to={item.to}><item.icon /><span>{item.title}</span></Link>}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+            <Reorderable ids={shown} commit={commit} join={join} render={(id, handle) => {
+              const g = layout.groups.find((x) => x.id === id);
+              return g ? groupRow(g, handle) : row(itemOf(id), handle);
+            }}>
               <SidebarMenuItem>
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
@@ -375,12 +517,13 @@ export function AppSidebar() {
                       </DropdownMenuItem>
                     ))}
                     {tucked.length > 0 && <DropdownMenuSeparator />}
-                    <DropdownMenuItem onSelect={() => setEditing(true)}>Edit sidebar…</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setPicking("add")}><Plus />Add to sidebar…</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => keep(DEFAULT_LAYOUT)}><RotateCcw />Reset sidebar</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </SidebarMenuItem>
-            </SidebarMenu>
-            <p id="reorder-help" className="sr-only">Drag an item to move it, or press Alt with the up or down arrow.</p>
+            </Reorderable>
+            <p id="reorder-help" className="sr-only">Drag an item by its grip to move it, or onto another item to group them; Alt with the up or down arrow moves it too. Press the grip to rename it or more.</p>
           </SidebarGroupContent>
         </SidebarGroup>
         <RecentApps />
@@ -416,10 +559,6 @@ export function AppSidebar() {
                 <DropdownMenuItem onSelect={openPrismId}>
                   <KeyRound />Devices and recovery
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={openSettings}>
-                  <Settings />Settings
-                  <DropdownMenuShortcut>{MOD} ,</DropdownMenuShortcut>
-                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setHelpDialog({ open: true })}>
                   <HelpCircle />Help
                 </DropdownMenuItem>
@@ -434,7 +573,7 @@ export function AppSidebar() {
                 <Settings className="size-[18px]" aria-hidden="true" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side={collapsed ? "right" : "top"} hidden={isMobile}>Settings</TooltipContent>
+            <TooltipContent side={collapsed ? "right" : "top"} hidden={isMobile}>Settings <span className="ml-1 opacity-60">{MOD} ,</span></TooltipContent>
           </Tooltip>
         </div>
         <HelpDialog />
@@ -442,27 +581,25 @@ export function AppSidebar() {
       <SidebarRail />
       <SearchPalette open={searching} onOpenChange={setSearching} allApps={byRecency} onSelectApp={openApp}
         onSelectChat={(chatId, appId) => selectChat({ chatId, appId })} onNewApp={newApp} />
-      <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Edit sidebar</DialogTitle>
-            <DialogDescription>Choose which items appear in your sidebar, and drag them there to reorder. The rest stay under More.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col">
-            {layout.order.map(byTo).map((item) => (
-              <label key={item.to} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-60">
-                <Checkbox checked={!layout.hidden.includes(item.to)} disabled={item.to === "/" || item.to === THEATER} onCheckedChange={() => toggle(item.to)} />
-                <item.icon className="size-4 text-muted-foreground" />
-                {item.title}
-              </label>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => keep(DEFAULT_LAYOUT)}>Reset to default</Button>
-            <Button onClick={() => setEditing(false)}>Done</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CommandDialog open={picking !== null} onOpenChange={(on) => !on && setPicking(null)} title={picking?.startsWith("@") ? "Change app" : `Add to ${layout.groups.find((g) => `+${g.id}` === picking)?.title ?? "sidebar"}`}
+        description="Choose a page or an app" className="sm:max-w-md">
+        <CommandInput placeholder={picking?.startsWith("@") ? "Find an app" : "Find a page or an app"} />
+        <CommandList>
+          <CommandEmpty>Nothing by that name.</CommandEmpty>
+          {!picking?.startsWith("@") && tucked.length > 0 && (
+            <CommandGroup heading="Foundry">
+              {tucked.filter((item) => item.to !== THEATER).map((item) => <CommandItem key={item.to} value={item.title} onSelect={() => choose(item.to, item.title)}><item.icon />{item.title}</CommandItem>)}
+            </CommandGroup>
+          )}
+          <CommandGroup heading="Your apps">
+            {byRecency.map((a) => <CommandItem key={`a${a.id}`} value={`${a.name} #a${a.id}`} onSelect={() => choose({ app: a.id }, a.name)}><AppWindow />{a.name}</CommandItem>)}
+          </CommandGroup>
+          <CommandGroup heading="Prism apps">
+            {prism.map((a) => <CommandItem key={a.holo.sha256} value={`${a.name} ${a.address} #${a.holo.sha256}`} onSelect={() => choose({ holo: a.holo.sha256 }, a.name)}>
+              <AppWindow />{a.name}<span className="ml-auto truncate text-xs text-muted-foreground">holo://{a.address}</span></CommandItem>)}
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
     </Sidebar>
     {/* Mounted only while open: on the build screen, whose page changes on every edit, it costs nothing. */}
     {settingsOpen && <SettingsOverlay open onOpenChange={setSettingsOpen} />}

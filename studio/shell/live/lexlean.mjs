@@ -105,7 +105,6 @@ function tokens(src, where) {
   return out;
 }
 
-const BIN = new Set(["=?", "<?", "<=?", "&&", "||"]);
 // Models lose count of parentheses in long chains (measured: three of four unreadable modules from real
 // models), and "unexpected &&" does not tell them which. Counted first, the error says how many and where.
 function balance(t, where) {

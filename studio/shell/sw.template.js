@@ -28,11 +28,6 @@ importScripts("kernel.js", "shell-cache.js");
 let kernelLoad = null;
 const kernel = () => (kernelLoad ??= ForgeKernel.load(async (p) => (await matchShell(BASE + p)) || fetch(BASE + p, { cache: "no-store" })).catch((error) => { kernelLoad = null; throw error; }));
 
-async function readManifest() {
-  const r = await fetch("manifest.json", { cache: "no-store" });
-  return r.json();
-}
-
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const entries = await ShellClosure.prepare(self.registration.scope, CLOSURE);

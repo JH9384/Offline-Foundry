@@ -102,6 +102,13 @@ definition{
 }
 
 definition{
+  name: sidebarYours,
+  parameters: [],
+  result: String,
+  body: "Every sidebar item has a grip at its right, shown on hover as Claude shows an item's actions: dragged, it moves the item; dropped on the middle of another item, it makes a group of the two and puts the group's name up for typing; dropped on a group, it joins it. Pressed, the grip opens the item's menu: Rename, in place, Enter to keep and Escape to undo; Change app for an item of the visitor's own; Move out of group; Move to More, or Remove for an item of their own. A group reads as Claude's sidebar draws a section: a quiet heading under More whose name folds it, a plus at its right to add to it, its items under it at the sidebar's own indent. Add to sidebar, under More, opens one search over Foundry's pages, the visitor's apps and every Prism app, and the choice becomes an item named after it. The open Prism app's item is the one lit."
+}
+
+definition{
   name: messengerInSidebar,
   parameters: [],
   result: String,
@@ -161,7 +168,7 @@ definition{
   name: accountMenu,
   parameters: [],
   result: String,
-  body: "The Prism ID at the foot opens a menu above it, as wide as the sidebar: first one line on why there is no password, then Devices and recovery, which opens the Prism ID panel, Settings and Help, each with its own mark. Every item opens something real; none is a promise. Escape, a click outside or a choice closes it."
+  body: "The Prism ID at the foot opens a menu above it, as wide as the sidebar: first one line on why there is no password, then Devices and recovery, which opens the Prism ID panel, and Help, each with its own mark. Settings is not in it: the gear beside the Prism ID opens Settings, and its tooltip names the shortcut. Every item opens something real; none is a promise. Escape, a click outside or a choice closes it."
 }
 
 definition{
