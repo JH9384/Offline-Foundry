@@ -5,16 +5,19 @@
 // site/app.json and nothing in the frame; a drifted copy fails the gate.
 //
 //   node bootstrap/frame-sync.mjs --check          verify the frame files against frame.lock (the gate; no network)
-//   node bootstrap/frame-sync.mjs --pin <commit>   take the frame from UOR-Foundation/template at <commit>:
+//   node bootstrap/frame-sync.mjs --pin <commit>   take the frame from its home at <commit>:
 //                                                  read its frame.lock, fetch every file it lists, refuse any
 //                                                  whose bytes differ from that lock, write them, record the pin.
 //                                                  The files a frame has are the target's: its frame-sync.mjs,
 //                                                  matched to its lock, names them, so a newer frame may add one
-//   node bootstrap/frame-sync.mjs --lock           UOR-Foundation/template only (by GITHUB_REPOSITORY or the
+//   node bootstrap/frame-sync.mjs --lock           the frame's home only (by GITHUB_REPOSITORY or the
 //                                                  origin remote): rewrite frame.lock from the files on disk
 //
-// In the template, frame.lock has no source: the template is the source.
-// In an app, it names the template commit the frame came from. A repository
+// The frame's home is Hologram-Technologies/holospace-shell, under frame/source/: the
+// runtime every Prism app opens in carries the frame it opens in. It was
+// UOR-Foundation/template's until template/2 left it out (its last frame is
+// template cb45b67). At home, frame.lock has no source: home is the source.
+// In an app, it names the home commit the frame came from. A repository
 // just created from the template inherits the template's lock, which
 // passes until the frame changes; --pin moves it to a newer frame.
 // Plain Node, no dependencies.
@@ -25,12 +28,13 @@ import { dirname, join } from "node:path";
 
 const root = new URL("../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const lockPath = join(root, "frame.lock");
-const TEMPLATE = "UOR-Foundation/template";
+const HOME = "Hologram-Technologies/holospace-shell";
 const SPEC = "prism/frame-lock/1";
-// Where --pin reads the template. PRISM_TEMPLATE_RAW names another host that
-// serves the same tree, for a test or a mirror; every file is still matched
-// to the lock it serves, and the pin records where it came from.
-const RAW = (process.env.PRISM_TEMPLATE_RAW ?? `https://raw.githubusercontent.com/${TEMPLATE}`).replace(/\/$/, "");
+// Where --pin reads the frame at a commit ({commit} in the address). PRISM_FRAME_RAW
+// names another host that serves the same tree, for a test or a mirror; every
+// file is still matched to the lock it serves, and the pin records where it came from.
+const RAW = (process.env.PRISM_FRAME_RAW ?? `https://raw.githubusercontent.com/${HOME}/{commit}/frame/source`).replace(/\/$/, "");
+const rawAt = (commit) => RAW.replace("{commit}", commit);
 
 // Every file of the frame. A lock must list exactly these, so dropping one
 // from the lock cannot take it out of the gate. The frame's panels (frame/)
@@ -126,13 +130,13 @@ async function check(lock) {
       ok = false;
     }
   }
-  const from = lock.source ? `${lock.source.repository}@${lock.source.commit.slice(0, 12)}` : "this template";
+  const from = lock.source ? `${lock.source.repository}@${lock.source.commit.slice(0, 12)}` : "the frame's home";
   if (ok) console.log(`frame-sync: ${lock.files.length} frame files match frame.lock (${from})`);
   return ok;
 }
 
 async function fetchAt(commit, path) {
-  const url = `${RAW}/${commit}/${path}`;
+  const url = `${rawAt(commit)}/${path}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
@@ -184,7 +188,7 @@ async function pin(commit) {
   for (const file of files) {
     await mkdir(dirname(join(root, file.path)), { recursive: true });
     await writeFile(join(root, file.path), file.bytes);
-    console.log(`frame-sync: ${file.path} from ${TEMPLATE}@${commit.slice(0, 12)}`);
+    console.log(`frame-sync: ${file.path} from ${HOME}@${commit.slice(0, 12)}`);
   }
   // A file this frame had and the target's does not stays on disk, out of the
   // gate; say so, so it can be removed.
@@ -193,11 +197,11 @@ async function pin(commit) {
   }
   const lock = {
     spec: SPEC,
-    source: { repository: TEMPLATE, commit, raw: `${RAW}/${commit}/` },
+    source: { repository: HOME, commit, raw: `${rawAt(commit)}/` },
     files: files.map(({ path, sha256: hash }) => ({ path, sha256: hash })),
   };
   await writeFile(lockPath, JSON.stringify(lock, null, 2) + "\n");
-  console.log(`frame-sync: pinned ${TEMPLATE}@${commit}; render the page with node bootstrap/page.mjs site`);
+  console.log(`frame-sync: pinned ${HOME}@${commit}; render the page with node bootstrap/page.mjs site`);
 }
 
 // The repository this checkout is: GitHub Actions says so; otherwise the
@@ -213,16 +217,15 @@ function repository() {
 }
 
 async function relock() {
-  // Only the template writes the lock. An app takes its page from the template
-  // with --pin and never blesses its own copy, including an app just created
-  // from the template, whose lock has no source yet.
+  // Only the frame's home writes the lock. An app takes its frame from home
+  // with --pin and never blesses its own copy.
   const here = repository();
-  if (here?.toLowerCase() !== TEMPLATE.toLowerCase()) {
-    throw new Error(`--lock runs only in ${TEMPLATE}; this is ${here ?? "a repository that cannot be identified"}: take the page with --pin <template commit>`);
+  if (here?.toLowerCase() !== HOME.toLowerCase()) {
+    throw new Error(`--lock runs only in ${HOME}; this is ${here ?? "a repository that cannot be identified"}: take the frame with --pin <commit>`);
   }
   const current = await read("frame.lock");
   if (current && JSON.parse(new TextDecoder().decode(current)).source) {
-    throw new Error("frame.lock names a template commit: this is an app; take a new frame with --pin");
+    throw new Error("frame.lock names a source commit: this is an app; take a new frame with --pin");
   }
   const files = [];
   for (const path of [...FRAME].sort()) {
@@ -244,7 +247,7 @@ try {
   } else if (mode === "--lock") {
     await relock();
   } else {
-    fail("usage: frame-sync.mjs --check | --pin <40-hex template commit> | --lock");
+    fail("usage: frame-sync.mjs --check | --pin <40-hex commit of the frame's home> | --lock");
   }
 } catch (error) {
   fail(error.message);

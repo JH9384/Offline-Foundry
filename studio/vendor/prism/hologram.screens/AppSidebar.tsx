@@ -841,6 +841,22 @@ const lookOf = () => (document.documentElement.dataset.holoImmersive === "on" ? 
 // so nothing half-built or white is ever seen; until then a quiet ring. A shell that never says shown is shown at 8 s.
 // Reload, while the window is shown, opens the same address in a fresh document. A window kept while another page
 // shows (Messenger's) runs on, but tells the address bar nothing and opens nothing until it is shown again.
+// The visitor's one Prism ID, for the app in a holospace window (holospace-shell's servePrism): the app's own session,
+// which the holospace names https://<name>.holospace.invalid and the frame signs for no other name, data signed with
+// that session's key, a session checked, the app's own workspace key (derived for it, never this page's), and this
+// page's Prism ID panel. The keys never leave this page's frame.
+type PrismFrame = HTMLElement & { sessionFor(app: string): Promise<unknown>; signFor(app: string, data: Uint8Array): Promise<unknown>; workspaceFor(app: string): Promise<Uint8Array>; panels(): Promise<{ verifySession(session: unknown, options: unknown): Promise<unknown> }> };
+type PrismAsk = { holospacePrism: number; op: string; app: string; data: Uint8Array; session: unknown; options: unknown };
+const PRISM_OPS: Record<string, (frame: PrismFrame, m: PrismAsk) => unknown> = {
+  session: (frame, m) => frame.sessionFor(m.app), sign: (frame, m) => frame.signFor(m.app, m.data),
+  verify: async (frame, m) => (await frame.panels()).verifySession(m.session, m.options), workspace: (frame, m) => frame.workspaceFor(m.app), panel: () => openPrismId(),
+};
+function answerPrism(to: Window, m: PrismAsk) {
+  const reply = (r: object) => to.postMessage({ holospacePrism: m.holospacePrism, ...r }, SHELL.origin);
+  if (!Object.hasOwn(PRISM_OPS, m.op) || !window.__prismFrame) return reply({ ok: false, error: "prism.request" });
+  dispatchEvent(new Event("scroll"));   // the app is being used: the frame, which loads its Prism ID on the visitor's first move on this page, takes it as one
+  window.__prismFrame().then((frame) => PRISM_OPS[m.op](frame as PrismFrame, m)).then((value) => reply({ ok: true, value: value ?? null }), (e) => reply({ ok: false, error: e?.code ?? e?.name ?? "refused" }));
+}
 function HolospaceWindow({ opened, failure, title, shown = true }: { opened: Opened | null; failure: string | null; title: string; shown?: boolean }) {
   const navigate = useNavigate();
   const setSpace = useSetAtom(spaceAtom);
@@ -870,6 +886,7 @@ function HolospaceWindow({ opened, failure, title, shown = true }: { opened: Ope
       if (e.source !== frame.current?.contentWindow || e.origin !== SHELL.origin) return;
       if (e.data?.holospace?.shown || e.data?.holospace?.verdict === "bad") setReadyFor(id);
       if (e.data?.holospaceAsks === "theme") tell();
+      if (Number.isSafeInteger(e.data?.holospacePrism) && !("ok" in e.data)) answerPrism(e.source as Window, e.data);
       // An app the running one opens (the App Store's Open): a listed app, by its holo's SHA-256, opens in the App
       // Store's window, so the toolbar's back returns to where it was opened from.
       const opens = /^sha256:([0-9a-f]{64})$/.exec(e.data?.holospaceOpens?.app ?? "")?.[1];
