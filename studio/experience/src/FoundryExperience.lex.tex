@@ -109,6 +109,13 @@ definition{
 }
 
 definition{
+  name: appWindowsKept,
+  parameters: [],
+  result: String,
+  body: "Every Prism app runs in a window of its own, named by its content address, and the four last used stay alive while another shows, as browser tabs do: going back to one shows it at once, as it was left, with nothing fetched, judged or started again. Pointing at an app's sidebar item opens its window out of sight, so the click finds it ready. An app this browser has judged before is not judged again: its verdict, sealed and bound to its bytes, is read back instead of replaying its examples."
+}
+
+definition{
   name: messengerInSidebar,
   parameters: [],
   result: String,

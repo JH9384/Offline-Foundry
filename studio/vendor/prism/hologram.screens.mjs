@@ -168,7 +168,7 @@ const messengerRoute = new Route({ getParentRoute: () => rootRoute, path: "/mess
     // The page sits in the sidebar's inset, under a site header, as in dashboard-01.
     file: "src/app/layout.tsx",
     from: `import { AppSidebar } from "@/components/app-sidebar";`,
-    to: `import { AppSidebar, MessengerWindow, MobileTabBar, SiteHeader } from "@/components/app-sidebar";\nimport { SidebarInset } from "@/components/ui/sidebar";`,
+    to: `import { AppSidebar, HolospaceWindows, MobileTabBar, SiteHeader } from "@/components/app-sidebar";\nimport { SidebarInset } from "@/components/ui/sidebar";`,
   },
   {
     file: "src/app/layout.tsx",
@@ -194,7 +194,7 @@ const messengerRoute = new Route({ getParentRoute: () => rootRoute, path: "/mess
                     className="relative flex min-h-0 w-full flex-1 overflow-x-hidden"
                   >
                     {children}
-                    <MessengerWindow />
+                    <HolospaceWindows />
                   </div>
                 </SidebarInset>
                 <MobileTabBar />`,
