@@ -72,21 +72,7 @@ fn private_workspace_fa_91() {
 /// Chromium in Studio CI (`studio/tools/storage_request_browser.mjs`), where the shell is built.
 #[test]
 fn private_workspace_fa_93() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = Command::new("node")
-        .args(["--test", "--test-reporter=tap"])
-        .arg(root.join("studio/tools/in_tab_kernel_verdict.test.mjs"))
-        .output()
-        .expect("the locked SDK supplies Node");
-    let report = String::from_utf8_lossy(&output.stdout);
-    let name = "the pinned guest answers every workspace request Studio makes, as Studio acts on it (FA-93)";
-    assert!(
-        output.status.success()
-            && report
-                .lines()
-                .any(|l| l.starts_with("ok ") && l.ends_with(name)),
-        "{report}"
-    );
+    pinned_guest_passes("the pinned guest answers every workspace request Studio makes, as Studio acts on it (FA-93)");
 }
 
 /// `FA-94`: Foundry's Prism kernel decides each record another device of the visitor's Prism ID sends: the newer copy wins, a tie goes the same way on both devices so they converge, and nothing unauthentic, misplaced, device-local or over quota enters
@@ -123,19 +109,51 @@ fn private_workspace_fa_94() {
 /// (`studio/tools/storage_request_browser.mjs`).
 #[test]
 fn private_workspace_fa_95() {
+    pinned_guest_passes("the pinned guest decides the merge requests Studio sync sends (FA-95)");
+}
+
+/// `FA-96`: Foundry's Prism kernel decides every MCP tool call, grant and revocation: a call proceeds only under a live grant the visitor gave that server for that tool, signed by the key whose full fingerprint the grant names, within the grant's scope and effect class, and never reaches the network offline; only the workspace's owner grants, with consent in a live session, and the owner may always revoke
+#[test]
+fn mcp_tool_grant_fa_96() {
+    // Lean proves the eleven ToolGrant theorems and every grantWords answer by evaluation (`just app`),
+    // and the kernel gate replays each answer as an acceptance vector; this holds them to each other and
+    // to dispatch. "grant " is 0x6772616e7420. `p` is the proofs, `k` the kernel.
+    let p = include_str!("../../../app/src/ToolGrantProofs.lex.tex");
+    let k = include_str!("../../../app/src/ForgeKernel.lex.tex");
+    let words = p.matches("name: grantWords_").count();
+    assert!(
+        k.contains("ToolGrant::dispatchGrant (sliceOf value 6") && k.contains("(grantAcceptance))")
+    );
+    assert_eq!(words, k.matches("request := 0x6772616e7420").count());
+    assert!(words >= 23 && p.matches("Holds,").count() == 11);
+}
+
+/// The named test of `studio/tools/in_tab_kernel_verdict.test.mjs` passed, asked of the guest Studio pins.
+fn pinned_guest_passes(name: &str) {
+    node_test_passes("in_tab_kernel_verdict", |l| {
+        l.starts_with("ok ") && l.ends_with(name)
+    });
+}
+
+/// `FA-97`: Opened with #mcp, Studio lets an agent act through foundry-mcp-bridge on the visitor's computer: the bridge's key is granted once by the visitor's own confirmation, each call is verified as signed, fresh and unseen before Foundry's Prism kernel decides it, nothing runs without the kernel's ok, and every answer is signed by the page's own key, which the bridge pins
+#[test]
+fn mcp_agent_bridge_fa_97() {
+    // The adapter is lifted from host.js as written and driven by a stand-in bridge with real keys. A run that skipped,
+    // filtered or lost a test is not the oracle.
+    node_test_passes("mcp_agent_bridge", |l| l == "# pass 5");
+}
+
+/// `studio/tools/<file>.test.mjs` passed under Node, and some line of its TAP report meets `wanted`.
+fn node_test_passes(file: &str, wanted: impl Fn(&str) -> bool) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new("node")
         .args(["--test", "--test-reporter=tap"])
-        .arg(root.join("studio/tools/in_tab_kernel_verdict.test.mjs"))
+        .arg(root.join(format!("studio/tools/{file}.test.mjs")))
         .output()
         .expect("the locked SDK supplies Node");
     let report = String::from_utf8_lossy(&output.stdout);
-    let name = "the pinned guest decides the merge requests Studio sync sends (FA-95)";
     assert!(
-        output.status.success()
-            && report
-                .lines()
-                .any(|l| l.starts_with("ok ") && l.ends_with(name)),
+        output.status.success() && report.lines().any(wanted),
         "{report}"
     );
 }
