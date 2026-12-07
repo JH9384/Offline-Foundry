@@ -49,7 +49,7 @@ Request: build `lexlean` for `wasm32-wasip1` in the SDK's own lane and list it i
 
 ## 6. Hologram: three gaps a verified tool in a browser meets
 
-Repository: Hologram-Technologies/hologram.
+Repository: Hologram-Technologies/hologram-compute.
 
 1. A receipt for a deterministic run: the address of the tool, the addresses of its inputs and arguments, the address of its output. The graph memo maps input labels to output labels with no tool identity, and `derive_label` joins labels without framing their lengths. This work keeps results under `sha256(domain ‖ 0 ‖ length ‖ 0 ‖ part …)` with the checker's address as the first part; a shared format would let another tab or another user trust a result it did not compute.
 2. A loader that takes a module and an expected address and refuses to instantiate on a mismatch. `boot_userland` validates the import surface and then mints the address; it has no expected one to compare with.

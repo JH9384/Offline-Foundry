@@ -23,7 +23,7 @@ serde_json = "1"
 # same crates PrismPM builds on: uor-hologram at the revision PrismPM's Cargo.toml pins.
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
-hologram = { package = "uor-hologram", version = "0.12.1", git = "https://github.com/Hologram-Technologies/hologram", rev = "2bda6a9a9476872dade705bd61ece4209607f6da", default-features = false, features = ["archive", "space"] }
+hologram = { package = "uor-hologram", version = "0.12.1", git = "https://github.com/Hologram-Technologies/hologram-compute", rev = "2bda6a9a9476872dade705bd61ece4209607f6da", default-features = false, features = ["archive", "space"] }
 # The concrete cipher behind hologram-space's PayloadCipher seam, the one its reference impl names (FA-93).
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 
