@@ -110,7 +110,7 @@ Not shown:
 
 ## What Hologram offers (studied at b6d9a76, 2026-11-12)
 
-Read: Hologram-Technologies/hologram is a tensor engine plus a content-addressed substrate (store, container runtime, network, emulators) behind one "space" contract. Its speed comes from two ideas: identical work is addressed once and reused, and a pure function over a finite domain is materialized once as a table.
+Read: Hologram-Technologies/hologram-compute is a tensor engine plus a content-addressed substrate (store, container runtime, network, emulators) behind one "space" contract. Its speed comes from two ideas: identical work is addressed once and reused, and a pure function over a finite domain is materialized once as a table.
 
 It is not a UI runtime. A Prism app's `step` and `view` are not tensor graphs, so dropping the engine in would add bytes and make nothing faster. `studio/PERFORMANCE.md` reached the same conclusion for inference.
 
